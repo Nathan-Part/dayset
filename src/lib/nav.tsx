@@ -16,6 +16,7 @@ export type SheetState =
   | { type: 'dayLine'; entryId: string; sessionId?: string; subtaskId?: string }
   | { type: 'catchUp'; entryId: string }
   | { type: 'hourly'; day: DayKey }
+  | { type: 'schedule' }
   | {
       type: 'timeEntry'
       entryId: string
@@ -26,6 +27,8 @@ export type SheetState =
       subtaskId?: string
       /** Nom de la tâche ou routine dont l'étape fait partie. */
       parentName?: string
+      /** Heure prévue « HH:MM » (emploi du temps), pour proposer « à l'heure prévue ». */
+      plannedTime?: string
     }
   | null
 

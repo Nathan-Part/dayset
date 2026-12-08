@@ -17,11 +17,16 @@ export function parseRoutineEntryId(id: string) {
   return { routineId, scheduledDate, date }
 }
 
-type Named = { name: string; estimateMin?: number; categoryId?: string }
+type Named = { name: string; estimateMin?: number; categoryId?: string; time?: string }
 
 function snap(src?: Named) {
   return src
-    ? { nameSnapshot: src.name, estimateMinSnapshot: src.estimateMin, categoryIdSnapshot: src.categoryId }
+    ? {
+        nameSnapshot: src.name,
+        estimateMinSnapshot: src.estimateMin,
+        categoryIdSnapshot: src.categoryId,
+        timeSnapshot: src.time ?? null,
+      }
     : {}
 }
 
@@ -37,6 +42,17 @@ function tx<T>(d: AppDB, fn: () => Promise<T>): Promise<T> {
 async function nextPosition(d: AppDB, date: DayKey): Promise<number> {
   const entries = await d.entries.where('date').equals(date).toArray()
   return entries.reduce((m, e) => Math.max(m, e.position), 0) + 1000
+}
+
+/**
+ * Place en tête de liste : une tâche qui arrive sur un jour passe avant tout ce qui n'a pas d'heure.
+ * Les routines comptent aussi, même celles d'un jour à venir pas encore créées (elles prendront leur place habituelle).
+ */
+async function topPosition(d: AppDB, date: DayKey): Promise<number> {
+  const entries = await d.entries.where('date').equals(date).toArray()
+  const routines = await d.routines.toArray()
+  const all = [...entries.map((e) => e.position), ...routines.map((r) => r.position)]
+  return all.length ? Math.min(...all) - 1000 : 1000
 }
 
 /** Crée (ou rouvre) le passage d'une tâche sur un jour. */
@@ -60,7 +76,7 @@ async function ensureTaskEntry(d: AppDB, task: Task, date: DayKey): Promise<Entr
     taskId: task.id,
     date,
     status: 'todo',
-    position: await nextPosition(d, date),
+    position: await topPosition(d, date),
     unplanned: task.isUnplanned || undefined,
   }
   await d.entries.add(entry)
@@ -142,6 +158,30 @@ export type TaskChanges = Partial<
 
 export async function updateTask(d: AppDB, taskId: string, changes: TaskChanges) {
   await d.tasks.update(taskId, changes)
+}
+
+/**
+ * Emploi du temps : place une tâche existante sur un jour, à une heure.
+ * `estimateMin` (durée déduite de « de… à… ») remplace la durée ; `null` la retire ; absent, elle est gardée.
+ * Une tâche découpée garde toujours la somme de ses étapes.
+ */
+export function scheduleTask(
+  d: AppDB,
+  taskId: string,
+  input: { day: DayKey; time: string; estimateMin?: number | null },
+  nowMs: number,
+): Promise<void> {
+  return tx(d, async () => {
+    const task = await d.tasks.get(taskId)
+    if (!task || task.status !== 'todo') return
+    const open = await d.entries.where('[taskId+status]').equals([taskId, 'todo']).first()
+    if (open?.date !== input.day) await planTask(d, taskId, input.day, nowMs)
+    const hasSteps = (await d.subtasks.where('taskId').equals(taskId).count()) > 0
+    await d.tasks.update(taskId, {
+      time: input.time,
+      ...(input.estimateMin !== undefined && !hasSteps ? { estimateMin: input.estimateMin ?? undefined } : {}),
+    })
+  })
 }
 
 /** Enregistre après coup une tâche non prévue déjà faite (RG-17). */
@@ -391,6 +431,7 @@ export function moveDoneTask(d: AppDB, entryId: string, target: DayKey, nowMs: n
       nameSnapshot: e.nameSnapshot,
       estimateMinSnapshot: e.estimateMinSnapshot,
       categoryIdSnapshot: e.categoryIdSnapshot,
+      timeSnapshot: e.timeSnapshot,
     }
     if (existing) await d.entries.update(newId_, moved)
     else await d.entries.add({ id: newId_, kind: 'task', taskId: task.id, date: target, position: await nextPosition(d, target), ...moved })

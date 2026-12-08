@@ -70,7 +70,7 @@ const SCHEMA: Record<string, { label: string; required: Record<string, Check>; o
     },
     optional: {
       taskId: str, routineId: str, scheduledDate: day, movedTo: (v) => v === 'reserve' || day(v), unplanned: bool,
-      nameSnapshot: str, estimateMinSnapshot: num, categoryIdSnapshot: str, closedAt: num, doneAt: num, stepsDone: listOf(str),
+      nameSnapshot: str, estimateMinSnapshot: num, categoryIdSnapshot: str, timeSnapshot: hhmm, closedAt: num, doneAt: num, stepsDone: listOf(str),
     },
     extra: (r) => {
       if (r.kind === 'task' && !str(r.taskId)) return 'taskId'

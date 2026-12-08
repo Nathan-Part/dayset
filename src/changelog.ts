@@ -15,6 +15,17 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '2.5',
+    date: '2026-12-08',
+    title: 'Emploi du temps : planifier ses tâches à heure fixe',
+    changes: [
+      'Nouveau bouton « Planning » : un calendrier s\'ouvre sur aujourd\'hui, tu choisis « de 16 h à 17 h » et une tâche existante ou un nouveau nom ; la durée est calculée toute seule.',
+      'Les tâches avec une heure passent en tête, de la plus tôt à la plus tard, et deviennent rouges quand leur créneau est dépassé sans être fait.',
+      'Dans le bilan, l\'heure réelle reste affichée, avec en petit et en rouge l\'horaire prévu s\'il n\'a pas été respecté.',
+      'Une tâche ajoutée arrive maintenant en haut de la liste, juste sous celles qui ont une heure.',
+    ],
+  },
+  {
     version: '2.4',
     date: '2026-11-23',
     title: 'Aucune sauvegarde ne peut plus bloquer l\'app',

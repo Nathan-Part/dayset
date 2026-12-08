@@ -21,6 +21,7 @@ import {
   startTimer,
 } from '../domain/actions'
 import { diffDays, rangeToMs } from '../domain/dates'
+import { durationBetween, slotEnd } from '../domain/schedule'
 
 export { rangeToMs }
 import { type TimeStats, deviationPct, spreadLabel, trendLabel } from '../domain/insights'
@@ -553,24 +554,94 @@ export function EndDateField({
   )
 }
 
-/** Heure prévue facultative (« HH:MM »). */
-export function TimeField({ value, onChange }: { value: string | undefined; onChange: (v: string | undefined) => void }) {
+/**
+ * Horaire facultatif : « de 16:00 à 17:00 ». La fin n'est pas gardée à part : elle donne la durée
+ * (17:00 − 16:00 = 1 h), et la durée redonne la fin. Sans fin, pas de durée inventée.
+ */
+export function ScheduleField({
+  time,
+  estimateMin,
+  onChange,
+  durationLocked,
+}: {
+  time: string | undefined
+  estimateMin: number | undefined
+  onChange: (time: string | undefined, estimateMin: number | undefined) => void
+  /** Durée imposée (somme des étapes) : la fin se lit, elle ne se règle pas. */
+  durationLocked?: boolean
+}) {
+  const derivedEnd = slotEnd(time, estimateMin) ?? ''
+  // fin en cours de saisie qui ne donne pas encore une durée valable
+  const [draft, setDraft] = useState<string | null>(null)
+  const end = draft ?? derivedEnd
+  const bad = draft !== null && draft !== '' && !!time && durationBetween(time, draft) === null
+  const setEnd = (v: string) => {
+    if (!v) {
+      setDraft(null)
+      onChange(time, undefined)
+      return
+    }
+    const d = time ? durationBetween(time, v) : null
+    if (d === null) setDraft(v)
+    else {
+      setDraft(null)
+      onChange(time, d)
+    }
+  }
   return (
-    <div className="flex flex-wrap items-center gap-2">
-      <input
-        type="time"
-        value={value ?? ''}
-        onChange={(e) => onChange(e.target.value || undefined)}
-        aria-label="Heure prévue"
-        className={`${inputBase} w-auto`}
-      />
-      {value ? (
-        <button type="button" className="text-sm text-muted underline" onClick={() => onChange(undefined)}>
-          Retirer l'heure
-        </button>
-      ) : (
-        <span className="text-xs text-muted">facultatif, pour une tâche à faire à un moment précis</span>
-      )}
+    <div>
+      <div className="flex flex-wrap items-center gap-2 text-sm">
+        <span>De</span>
+        <input
+          type="time"
+          value={time ?? ''}
+          onChange={(e) => {
+            setDraft(null)
+            onChange(e.target.value || undefined, estimateMin)
+          }}
+          aria-label="Heure de début"
+          className={`${inputBase} w-auto`}
+        />
+        <span>à</span>
+        <input
+          type="time"
+          value={end}
+          disabled={!time || durationLocked}
+          onChange={(e) => setEnd(e.target.value)}
+          aria-label="Heure de fin"
+          className={`${inputBase} w-auto disabled:opacity-50 ${bad ? 'border-bad' : ''}`}
+        />
+      </div>
+      <div className="mt-1.5 text-xs">
+        {bad ? (
+          <span className="text-bad">La fin doit être après le début.</span>
+        ) : time ? (
+          <span className="flex flex-wrap items-center gap-x-3 gap-y-1">
+            <span className="text-muted">
+              {estimateMin ? (
+                <>
+                  Durée <span className="font-semibold text-ink">{formatMin(estimateMin)}</span>
+                  {durationLocked ? ' · somme des étapes' : ''}
+                </>
+              ) : (
+                'Sans heure de fin : pas de durée'
+              )}
+            </span>
+            <button
+              type="button"
+              className="text-muted underline"
+              onClick={() => {
+                setDraft(null)
+                onChange(undefined, estimateMin)
+              }}
+            >
+              Retirer l'horaire
+            </button>
+          </span>
+        ) : (
+          <span className="text-muted">Facultatif. De 16:00 à 17:00 → durée calculée : 1 h.</span>
+        )}
+      </div>
     </div>
   )
 }

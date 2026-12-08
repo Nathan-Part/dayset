@@ -114,7 +114,8 @@ function toItem(e: Entry, raw: Raw): DayItem {
     position: e.position,
     name: (snapped ? e.nameSnapshot : live?.name) ?? e.nameSnapshot ?? 'Sans titre',
     estimateMin: snapped ? e.estimateMinSnapshot : live?.estimateMin,
-    time: live?.time,
+    // heure prévue figée à la clôture : changer l'heure d'une routine ne réécrit pas les jours passés
+    time: snapped && e.timeSnapshot !== undefined ? (e.timeSnapshot ?? undefined) : live?.time,
     onSite: !!live?.onSite,
     categoryId: snapped ? e.categoryIdSnapshot : live?.categoryId,
     unplanned: !!e.unplanned,
@@ -230,6 +231,53 @@ export async function loadLoads(d: AppDB, days: DayKey[], today: DayKey): Promis
   const out: Record<DayKey, number> = {}
   for (const day of days) out[day] = computeDayStats(dayItemsFromRaw(raw, day, today), 0).loadMin
   return out
+}
+
+/** Emploi du temps : nombre d'éléments avec une heure (à faire ou faits), jour par jour, pour le calendrier. */
+export async function loadScheduleCounts(d: AppDB, from: DayKey, to: DayKey, today: DayKey): Promise<Record<DayKey, number>> {
+  const raw = await fetchRaw(d, { from, to })
+  const out: Record<DayKey, number> = {}
+  for (const day of daysBetween(from, to)) {
+    const n = dayItemsFromRaw(raw, day, today).filter((i) => i.time && (i.status === 'todo' || i.status === 'done')).length
+    if (n > 0) out[day] = n
+  }
+  return out
+}
+
+export interface SchedulePick {
+  task: Task
+  /** Jour où elle est prévue ; absent = en réserve. */
+  day?: DayKey
+  /** Tâche découpée : sa durée est la somme de ses étapes. */
+  hasSteps: boolean
+}
+
+/**
+ * Tâches proposées dans l'emploi du temps : toutes celles à faire, et les noms des tâches déjà faites
+ * (du plus récent au plus ancien) pour retrouver vite une tâche qui revient.
+ */
+export async function loadSchedulePicks(d: AppDB): Promise<{ todo: SchedulePick[]; doneNames: string[] }> {
+  const todos = await d.tasks.where('status').equals('todo').toArray()
+  const open = await d.entries.where('status').equals('todo').toArray()
+  const subtasks = await d.subtasks.toArray()
+  const done = await d.tasks.where('status').equals('done').toArray()
+  const dayOf = new Map(open.filter((e) => e.taskId).map((e) => [e.taskId!, e.date] as const))
+  const withSteps = new Set(subtasks.map((s) => s.taskId))
+  const key = (s: string) => s.trim().toLowerCase()
+  const todoNames = new Set(todos.map((t) => key(t.name)))
+  const seen = new Set<string>()
+  const doneNames: string[] = []
+  for (const t of done.sort((a, b) => (b.doneAt ?? 0) - (a.doneAt ?? 0))) {
+    const k = key(t.name)
+    if (!k || seen.has(k) || todoNames.has(k)) continue
+    seen.add(k)
+    doneNames.push(t.name)
+    if (doneNames.length >= 100) break
+  }
+  return {
+    todo: todos.map((task) => ({ task, day: dayOf.get(task.id), hasSteps: withSteps.has(task.id) })),
+    doneNames,
+  }
 }
 
 export interface ReserveItem {

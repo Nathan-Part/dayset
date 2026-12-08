@@ -1,0 +1,330 @@
+import { useLiveQuery } from 'dexie-react-hooks'
+import { useRef, useState } from 'react'
+import { MonthCalendar } from '../components/MonthCalendar'
+import { PlaceIcon } from '../components/pickers'
+import { Chip, Icon, Sheet, btnGhost, btnPrimary, inputBase, inputClass } from '../components/ui'
+import { db } from '../db'
+import { addTask, scheduleTask, updateTask } from '../domain/actions'
+import { type SchedulePick, loadSchedulePicks } from '../domain/queries'
+import {
+  addMinutes,
+  defaultSlotStart,
+  durationBetween,
+  isHHMM,
+  slotEnd,
+  slotLabel,
+  slotState,
+  sortBySchedule,
+} from '../domain/schedule'
+import type { DayItem } from '../domain/stats'
+import type { DayKey } from '../domain/types'
+import { dayLabel, dayShort, dayTitle, formatMin } from '../lib/format'
+import { useDayItems, useNow } from '../lib/hooks'
+import { useNav } from '../lib/nav'
+import { useToast } from '../lib/toast'
+
+const QUICK = [30, 60, 90, 120]
+const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').trim()
+
+/** Où en est une tâche proposée, vue depuis le jour choisi. */
+function pickInfo(p: SchedulePick, day: DayKey, today: DayKey): string {
+  if (!p.day) return p.task.needsReview ? 'à replanifier' : 'en réserve'
+  const when = p.day === day ? 'ce jour-là' : dayLabel(p.day, today).toLowerCase()
+  return p.task.time ? `${when} · ${slotLabel(p.task.time, p.task.estimateMin)}` : when
+}
+
+/** Ordre des propositions : d'abord ce qui attend une heure ce jour-là, puis la réserve, puis les autres jours. */
+function pickRank(p: SchedulePick, day: DayKey): number {
+  if (p.day === day) return p.task.time ? 3 : 0
+  if (!p.day) return 1
+  return 2
+}
+
+/**
+ * Emploi du temps : un calendrier (aujourd'hui par défaut), et pour le jour choisi
+ * « de telle heure à telle heure, telle tâche ». La tâche est prise dans la liste ou écrite librement.
+ */
+export function ScheduleSheet({ onClose }: { onClose: () => void }) {
+  const { today } = useNav()
+  const toast = useToast()
+  const now = useNow(30_000)
+  const [day, setDay] = useState<DayKey>(today)
+  const items = useDayItems(day, today)
+  const picks = useLiveQuery(() => loadSchedulePicks(db), [])
+  const [start, setStart] = useState(() => defaultSlotStart(today, today, Date.now()))
+  const [startTouched, setStartTouched] = useState(false)
+  const [end, setEnd] = useState('')
+  const [text, setText] = useState('')
+  const [selected, setSelected] = useState<SchedulePick | null>(null)
+  const [busy, setBusy] = useState(false)
+  const formRef = useRef<HTMLDivElement>(null)
+
+  // une tâche découpée a la durée de ses étapes : la fin se lit, elle ne se règle pas
+  const locked = !!selected?.hasSteps
+  const effectiveEnd = locked ? (slotEnd(start, selected!.task.estimateMin) ?? '') : end
+  const duration = isHHMM(start) && effectiveEnd ? durationBetween(start, effectiveEnd) : null
+  const badEnd = !locked && !!end && duration === null
+  const name = selected ? selected.task.name : text.trim()
+  const valid = isHHMM(start) && !badEnd && name.length > 0
+  const editing = !!selected && selected.day === day && !!selected.task.time
+
+  const pickDay = (d: DayKey) => {
+    setDay(d)
+    if (!startTouched) setStart(defaultSlotStart(d, today, Date.now()))
+  }
+
+  const changeStart = (v: string) => {
+    setStartTouched(true)
+    // la durée est gardée : la fin suit le début
+    if (!locked && isHHMM(start) && isHHMM(v) && end) {
+      const d = durationBetween(start, end)
+      if (d) setEnd(addMinutes(v, d))
+    }
+    setStart(v)
+  }
+
+  const choose = (p: SchedulePick) => {
+    setSelected(p)
+    setText('')
+    const time = p.day === day && p.task.time ? p.task.time : start
+    if (time !== start) {
+      setStart(time)
+      setStartTouched(true)
+    }
+    // la durée déjà connue de la tâche s'affiche comme heure de fin (modifiable)
+    setEnd(!p.hasSteps ? (slotEnd(time, p.task.estimateMin) ?? '') : '')
+  }
+
+  const editSlot = (item: DayItem) => {
+    const p = picks?.todo.find((x) => x.task.id === item.taskId)
+    if (!p) return
+    choose(p)
+    formRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' })
+  }
+
+  const reset = (nextStart: string) => {
+    setSelected(null)
+    setText('')
+    setStart(nextStart)
+    setEnd('')
+  }
+
+  async function submit() {
+    if (!valid || busy) return
+    setBusy(true)
+    try {
+      const nowMs = Date.now()
+      // une fin indiquée donne la durée ; pas de fin = pas de durée (sauf tâche découpée)
+      const estimateMin = locked ? undefined : duration ?? null
+      if (selected) await scheduleTask(db, selected.task.id, { day, time: start, estimateMin }, nowMs)
+      else await addTask(db, { name: text, plan: day, time: start, estimateMin: estimateMin ?? undefined }, nowMs)
+      toast({
+        text: `${name} · ${dayLabel(day, today).toLowerCase()} ${slotLabel(start, locked ? selected!.task.estimateMin : (duration ?? undefined))}`,
+        duration: 3000,
+      })
+      // le créneau suivant commence où celui-ci finit (un autre jour reprend l'heure par défaut)
+      reset(duration && effectiveEnd ? effectiveEnd : start)
+      setStartTouched(false)
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  const timed = sortBySchedule((items ?? []).filter((i) => isHHMM(i.time) && (i.status === 'todo' || i.status === 'done')))
+
+  const needle = norm(text)
+  const todoPicks = (picks?.todo ?? [])
+    .filter((p) => !selected || p.task.id !== selected.task.id)
+    .filter((p) => !needle || norm(p.task.name).includes(needle))
+    .sort((a, b) => {
+      const r = pickRank(a, day) - pickRank(b, day)
+      if (r) return r
+      if (a.task.needsReview !== b.task.needsReview) return a.task.needsReview ? -1 : 1
+      if (a.day && b.day && a.day !== b.day) return a.day.localeCompare(b.day)
+      if (a.task.time && b.task.time) return a.task.time.localeCompare(b.task.time)
+      return b.task.createdAt - a.task.createdAt
+    })
+    .slice(0, needle ? 8 : 6)
+  const namePicks = needle
+    ? (picks?.doneNames ?? []).filter((n) => norm(n).includes(needle) && norm(n) !== needle).slice(0, 3)
+    : []
+
+  return (
+    <Sheet
+      title="Emploi du temps"
+      onClose={onClose}
+      footer={
+        <div className="flex gap-2">
+          {selected && (
+            <button type="button" className={btnGhost} onClick={() => reset(start)}>
+              Annuler
+            </button>
+          )}
+          <button type="button" className={`${btnPrimary} flex-1`} disabled={!valid || busy} onClick={() => void submit()}>
+            {editing ? 'Enregistrer l\'horaire' : selected || !text.trim() ? 'Ajouter au planning' : `Créer « ${text.trim()} » et planifier`}
+          </button>
+        </div>
+      }
+    >
+      <div className="mt-2">
+        <MonthCalendar selected={day} today={today} onSelect={pickDay} />
+      </div>
+
+      <div ref={formRef} className="mt-4 scroll-mt-2">
+        <h3 className="text-base font-semibold">
+          {dayTitle(day)}
+          {day === today && <span className="ml-2 text-sm font-normal text-muted">aujourd'hui</span>}
+        </h3>
+
+        <div className="mt-3 flex flex-wrap items-center gap-2 text-sm">
+          <span>De</span>
+          <input
+            type="time"
+            value={start}
+            onChange={(e) => changeStart(e.target.value)}
+            aria-label="Heure de début"
+            className={`${inputBase} w-auto`}
+          />
+          <span>à</span>
+          <input
+            type="time"
+            value={effectiveEnd}
+            disabled={locked}
+            onChange={(e) => setEnd(e.target.value)}
+            aria-label="Heure de fin (facultative)"
+            className={`${inputBase} w-auto disabled:opacity-50 ${badEnd ? 'border-bad' : ''}`}
+          />
+        </div>
+        <div className="mt-2 flex flex-wrap items-center gap-1.5">
+          {!locked &&
+            QUICK.map((m) => (
+              <Chip key={m} active={duration === m} onClick={() => isHHMM(start) && setEnd(addMinutes(start, m))} className="px-3 py-1 text-xs">
+                {formatMin(m)}
+              </Chip>
+            ))}
+          {!locked && end && (
+            <button type="button" className="px-1 text-xs text-muted underline" onClick={() => setEnd('')}>
+              Sans heure de fin
+            </button>
+          )}
+        </div>
+        <p className={`mt-1.5 text-xs ${badEnd ? 'text-bad' : 'text-muted'}`}>
+          {badEnd
+            ? 'La fin doit être après le début.'
+            : duration
+              ? `Durée : ${formatMin(duration)}${locked ? ' (somme des étapes)' : ''}`
+              : 'Sans heure de fin, la tâche n\'a pas de durée.'}
+        </p>
+
+        <div className="mt-4">
+          {selected ? (
+            <div className="flex items-center gap-2 rounded-xl border border-accent bg-accent-soft px-3 py-2.5 text-accent">
+              <PlaceIcon onSite={selected.task.onSite} />
+              <span className="min-w-0 flex-1">
+                <span className="block break-words text-[15px] font-semibold leading-snug">{selected.task.name}</span>
+                <span className="block text-xs opacity-80">{pickInfo(selected, day, today)}</span>
+              </span>
+              <button type="button" aria-label="Choisir une autre tâche" onClick={() => setSelected(null)} className="rounded-full p-1">
+                <Icon name="x" className="size-4" />
+              </button>
+            </div>
+          ) : (
+            <input
+              value={text}
+              onChange={(e) => setText(e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && void submit()}
+              placeholder="Quelle tâche ? Choisis ou écris"
+              enterKeyHint="done"
+              aria-label="Tâche"
+              className={`${inputClass} py-3`}
+            />
+          )}
+        </div>
+
+        {!selected && (todoPicks.length > 0 || namePicks.length > 0) && (
+          <ul className="mt-2 divide-y divide-line overflow-hidden rounded-2xl border border-line/70">
+            {todoPicks.map((p) => (
+              <li key={p.task.id}>
+                <button type="button" onClick={() => choose(p)} className="flex w-full items-center gap-2.5 px-3 py-2.5 text-left active:bg-bg">
+                  <PlaceIcon onSite={p.task.onSite} />
+                  <span className="min-w-0 flex-1 truncate text-[15px]">{p.task.name}</span>
+                  <span className={`shrink-0 text-xs ${p.task.needsReview && !p.day ? 'text-warn' : 'text-muted'}`}>{pickInfo(p, day, today)}</span>
+                </button>
+              </li>
+            ))}
+            {namePicks.map((n) => (
+              <li key={`done:${n}`}>
+                <button type="button" onClick={() => setText(n)} className="flex w-full items-center gap-2.5 px-3 py-2.5 text-left active:bg-bg">
+                  <Icon name="plus" className="size-3.5 shrink-0 text-muted" />
+                  <span className="min-w-0 flex-1 truncate text-[15px]">{n}</span>
+                  <span className="shrink-0 text-xs text-muted">déjà faite · nouvelle</span>
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {!selected && text.trim() && todoPicks.length === 0 && (
+          <p className="mt-2 px-1 text-xs text-muted">Nouvelle tâche : elle sera créée pour ce jour-là.</p>
+        )}
+      </div>
+
+      <section className="mt-6">
+        <h3 className="mb-2 text-xs font-semibold uppercase tracking-wide text-muted">
+          À heure fixe · {day === today ? "aujourd'hui" : dayShort(day)}
+        </h3>
+        {timed.length === 0 ? (
+          <p className="rounded-2xl border border-dashed border-line px-4 py-5 text-center text-sm text-muted">Rien à heure fixe ce jour-là.</p>
+        ) : (
+          <ul className="space-y-1.5">
+            {timed.map((i) => {
+              const late = day === today && slotState(i, now) === 'late'
+              const done = i.status === 'done'
+              const editable = !done && i.kind === 'task' && !!i.taskId
+              return (
+                <li
+                  key={i.id}
+                  className={`flex items-center gap-2 rounded-xl border px-3 py-2 ${
+                    late ? 'border-bad bg-bad-soft' : selected?.task.id === i.taskId ? 'border-accent bg-accent-soft' : 'border-line/70 bg-surface'
+                  }`}
+                >
+                  <button
+                    type="button"
+                    disabled={!editable}
+                    onClick={() => editSlot(i)}
+                    className="flex min-w-0 flex-1 items-center gap-3 text-left disabled:opacity-100"
+                  >
+                    <span className={`w-[5.5rem] shrink-0 text-xs font-semibold tabular ${late ? 'text-bad' : 'text-accent'}`}>
+                      {slotLabel(i.time!, i.estimateMin)}
+                    </span>
+                    <span className={`min-w-0 flex-1 break-words text-sm leading-snug ${done ? 'text-muted line-through' : late ? 'text-bad' : ''}`}>
+                      {i.name}
+                      {i.kind === 'routine' && <Icon name="repeat" className="ml-1 inline size-3.5 text-muted" />}
+                      {late && <span className="ml-1 text-xs font-semibold">· en retard</span>}
+                    </span>
+                    {done && <Icon name="check" className="size-4 shrink-0 text-good" strokeWidth={3} />}
+                  </button>
+                  {editable && (
+                    <button
+                      type="button"
+                      aria-label={`Retirer l'heure de ${i.name}`}
+                      onClick={() => {
+                        void updateTask(db, i.taskId!, { time: undefined })
+                        if (selected?.task.id === i.taskId) reset(start)
+                      }}
+                      className="-mr-1 rounded-full p-1.5 text-muted active:bg-bg"
+                    >
+                      <Icon name="x" className="size-4" />
+                    </button>
+                  )}
+                </li>
+              )
+            })}
+          </ul>
+        )}
+        {timed.some((i) => i.status === 'todo' && i.kind === 'task') && (
+          <p className="mt-2 px-1 text-xs text-muted">Touche une tâche pour changer son heure ; ✕ lui retire son heure (elle reste prévue ce jour-là).</p>
+        )}
+      </section>
+    </Sheet>
+  )
+}

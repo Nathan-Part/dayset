@@ -55,6 +55,7 @@ export function useItemActions() {
         name: item.name,
         estimateMin: item.estimateMin,
         day: item.date > today ? today : item.date,
+        plannedTime: item.time,
       })
     },
     [toast, setSheet],
@@ -71,7 +72,14 @@ export function useItemActions() {
         if (msg) toast({ text: msg, duration: 4500 })
         return
       }
-      setSheet({ type: 'timeEntry', entryId: taskEntryId(task.id, today), name: task.name, estimateMin: task.estimateMin, day: today })
+      setSheet({
+        type: 'timeEntry',
+        entryId: taskEntryId(task.id, today),
+        name: task.name,
+        estimateMin: task.estimateMin,
+        day: today,
+        plannedTime: task.time,
+      })
     },
     [toast, setSheet],
   )

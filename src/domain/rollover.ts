@@ -20,6 +20,7 @@ async function closeOverdue(d: AppDB, e: Entry, nowMs: number) {
       nameSnapshot: r?.name,
       estimateMinSnapshot: r?.estimateMin,
       categoryIdSnapshot: r?.categoryId,
+      timeSnapshot: r?.time ?? null,
     })
     return
   }
@@ -31,6 +32,7 @@ async function closeOverdue(d: AppDB, e: Entry, nowMs: number) {
     nameSnapshot: t?.name,
     estimateMinSnapshot: t?.estimateMin,
     categoryIdSnapshot: t?.categoryId,
+    timeSnapshot: t?.time ?? null,
   })
   if (t && t.status === 'todo') {
     await d.tasks.update(t.id, { needsReview: true, reserveSince: addDays(e.date, 1) })

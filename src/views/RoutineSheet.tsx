@@ -1,6 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useEffect, useState } from 'react'
-import { CategoryChips, DurationInput, PlaceChips, EndDateField, EstimateChips, TimeField, TimeInsight, WeekdayToggles } from '../components/pickers'
+import { CategoryChips, DurationInput, PlaceChips, EndDateField, EstimateChips, ScheduleField, TimeInsight, WeekdayToggles } from '../components/pickers'
 import { Chip, Field, Icon, Sheet, btnDanger, btnGhost, btnPrimary, btnSoft, inputBase, inputClass } from '../components/ui'
 import { db, newId } from '../db'
 import {
@@ -184,8 +184,13 @@ export function RoutineSheet({ routineId, onClose }: { routineId: string | 'new'
         <EndDateField value={form.endDate} onChange={(endDate) => set({ endDate })} min={today} today={today} />
       </Field>
 
-      <Field label="Heure">
-        <TimeField value={form.time} onChange={(time) => set({ time })} />
+      <Field label="Horaire">
+        <ScheduleField
+          time={form.time}
+          estimateMin={stepsTotal(form.steps) ?? form.estimate}
+          durationLocked={stepsTotal(form.steps) !== undefined}
+          onChange={(time, estimate) => set(stepsTotal(form.steps) !== undefined ? { time } : { time, estimate })}
+        />
       </Field>
 
       <Field label="Facultative">

@@ -10,7 +10,8 @@ import { PlaceIcon, remainingLabel } from './pickers'
 import type { DayItem } from '../domain/stats'
 import { liveSpentSec, liveStepSec } from '../domain/stats'
 import type { Category } from '../domain/types'
-import { dayShort, formatClock, formatMin, formatSec, timeOfDay } from '../lib/format'
+import { dayShort, formatClock, formatMin, formatSec } from '../lib/format'
+import { slotLabel, slotState } from '../domain/schedule'
 import { CategoryDot, Icon } from './ui'
 
 export type RowMode = 'today' | 'future' | 'past'
@@ -73,18 +74,20 @@ export function ItemRow({
 
   // Ligne de détails : heure, durée, temps passé, catégorie, nature
   const meta: React.ReactNode[] = []
+  // créneau dépassé sans que ce soit fait : la ligne passe au rouge (visuel seulement, le bilan n'est pas touché)
+  const slot = mode === 'today' ? slotState(item, now) : undefined
+  const late = slot === 'late'
   if (item.time) {
-    const late = mode === 'today' && isOpen && timeOfDay(now) > item.time
     meta.push(
       <span
         key="time"
         className={`inline-flex items-center gap-1 rounded-full px-1.5 py-0.5 font-semibold tabular ${
-          late ? 'bg-bad-soft text-bad' : 'bg-accent-soft text-accent'
+          late ? 'bg-bad text-surface' : slot === 'now' ? 'bg-accent text-on-accent' : 'bg-accent-soft text-accent'
         }`}
       >
         <Icon name="clock" className="size-3" />
-        {item.time}
-        {late ? ' · en retard' : ''}
+        {slotLabel(item.time, item.estimateMin)}
+        {late ? ' · en retard' : slot === 'now' ? ' · maintenant' : ''}
       </span>,
     )
   }
@@ -136,8 +139,8 @@ export function ItemRow({
       actions={swipeActions}
       rootRef={rootRef}
       rootProps={rootProps}
-      className={`rounded-2xl border bg-surface ${
-        dragging ? 'border-accent shadow-lg' : lit ? 'border-accent ring-2 ring-accent' : 'border-line/70'
+      className={`rounded-2xl border ${late ? 'bg-bad-soft' : 'bg-surface'} ${
+        dragging ? 'border-accent shadow-lg' : lit ? 'border-accent ring-2 ring-accent' : late ? 'border-bad' : 'border-line/70'
       }`}
     >
       <div ref={lit ? scrollIntoViewRef : undefined} className="flex items-center gap-3 px-3 py-2.5">
@@ -179,7 +182,7 @@ export function ItemRow({
       <button type="button" className="min-w-0 flex-1 text-left" onClick={() => onOpen(item)}>
         <div className="flex items-center gap-1.5">
           <span
-            className={`break-words text-[15px] font-medium leading-snug ${isDone || closedLook ? 'text-muted' : ''} ${
+            className={`break-words text-[15px] font-medium leading-snug ${isDone || closedLook ? 'text-muted' : late ? 'text-bad' : ''} ${
               isDone ? 'line-through decoration-muted/60' : ''
             }`}
           >

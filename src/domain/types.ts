@@ -109,6 +109,8 @@ export interface Entry {
   nameSnapshot?: string
   estimateMinSnapshot?: number
   categoryIdSnapshot?: string
+  /** Heure prévue au moment de la clôture (null = pas d'heure) ; absente sur les passages plus anciens. */
+  timeSnapshot?: string | null
   closedAt?: number
   doneAt?: number
   /** Routines : étapes cochées pour cette occurrence. */

@@ -484,10 +484,13 @@ describe('ordre manuel', () => {
     const t = await addTask(db, { name: 'Tâche', plan: MON }, at(MON))
     const route = routineEntryId(rid, MON, MON)
     const task = taskEntryId(t, MON)
-    expect((await loadDayItems(db, MON, MON)).map((i) => i.id)).toEqual([route, task])
-
-    await reorderDay(db, MON, [task, route])
+    // une tâche ajoutée arrive en tête
     expect((await loadDayItems(db, MON, MON)).map((i) => i.id)).toEqual([task, route])
+
+    await reorderDay(db, MON, [route, task])
+    expect((await loadDayItems(db, MON, MON)).map((i) => i.id)).toEqual([route, task])
+    expect((await db.routines.get(rid))!.position).toBe(1000)
+    await reorderDay(db, MON, [task, route])
     expect((await db.routines.get(rid))!.position).toBe(2000)
   })
 

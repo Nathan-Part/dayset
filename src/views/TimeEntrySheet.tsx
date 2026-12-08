@@ -4,6 +4,7 @@ import { Icon, Sheet, btnGhost, btnPrimary, btnSoft } from '../components/ui'
 import { db } from '../db'
 import { addSession } from '../domain/actions'
 import type { DayKey } from '../domain/types'
+import { slotEnd, slotLabel } from '../domain/schedule'
 import { formatMin, formatSec, timeOfDay } from '../lib/format'
 import { useToast } from '../lib/toast'
 
@@ -18,6 +19,7 @@ export function TimeEntrySheet({
   day,
   subtaskId,
   parentName,
+  plannedTime,
   onClose,
 }: {
   entryId: string
@@ -26,6 +28,7 @@ export function TimeEntrySheet({
   day: DayKey
   subtaskId?: string
   parentName?: string
+  plannedTime?: string
   onClose: () => void
 }) {
   const toast = useToast()
@@ -53,9 +56,31 @@ export function TimeEntrySheet({
         Quand as-tu fait <span className="font-semibold text-ink">{name}</span> ? Ça sert à ta frise, au résumé du jour et à mieux
         estimer la prochaine fois.
       </p>
+      {plannedTime && !subtaskId && (
+        <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl bg-accent-soft px-3 py-2 text-sm text-accent">
+          <Icon name="clock" className="size-4 shrink-0" />
+          <span className="flex-1">
+            Prévu <span className="font-semibold tabular">{slotLabel(plannedTime, estimateMin)}</span>
+          </span>
+          <button
+            type="button"
+            className="font-semibold underline underline-offset-2"
+            onClick={() => {
+              setStart(plannedTime)
+              const plannedEnd = slotEnd(plannedTime, estimateMin)
+              if (plannedEnd) setEnd(plannedEnd)
+            }}
+          >
+            À l'heure prévue
+          </button>
+        </div>
+      )}
       <div className="mt-4">
         <TimeRangeInput start={start} end={end} onChange={(a, b) => (setStart(a), setEnd(b))} />
       </div>
+      {plannedTime && !subtaskId && (
+        <p className="mt-2 text-xs text-muted">Indique les vraies heures : si elles diffèrent du prévu, le bilan le montrera.</p>
+      )}
       <div className="mt-4 space-y-2">
         <button type="button" className={`${btnPrimary} w-full`} disabled={!range} onClick={() => void save(range)}>
           Enregistrer{range ? ` (${formatSec((range.endAt - range.startAt) / 1000)})` : ''}

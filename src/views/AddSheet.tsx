@@ -1,6 +1,6 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useState } from 'react'
-import { CategoryChips, EndDateField, EstimateChips, PlaceChips, TimeField, WeekdayToggles } from '../components/pickers'
+import { CategoryChips, EndDateField, EstimateChips, PlaceChips, ScheduleField, WeekdayToggles } from '../components/pickers'
 import { Chip, Field, Icon, Sheet, btnGhost, btnPrimary, inputBase, inputClass } from '../components/ui'
 import { db } from '../db'
 import { addSubtask, addTask, addUnplanned, createRoutine, markDoneOnDay, taskEntryId } from '../domain/actions'
@@ -227,8 +227,16 @@ export function AddSheet({ plan: initialPlan, onClose }: { plan?: DayKey | 'rese
       </Field>
 
       {plan !== 'reserve' && effectivePlan !== 'yesterday' && (
-        <Field label="Heure">
-          <TimeField value={time} onChange={setTime} />
+        <Field label="Horaire">
+          <ScheduleField
+            time={time}
+            estimateMin={stepsSum ?? estimate}
+            durationLocked={stepsSum !== undefined}
+            onChange={(t, e) => {
+              setTime(t)
+              if (stepsSum === undefined) setEstimate(e)
+            }}
+          />
         </Field>
       )}
 

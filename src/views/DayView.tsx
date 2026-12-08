@@ -16,6 +16,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { db, getMeta, setMeta } from '../db'
 import { reorderDay } from '../domain/actions'
 import { addDays, naturalDayOf, setSleep, weekdayIndex } from '../domain/dates'
+import { isHHMM, sortBySchedule } from '../domain/schedule'
 import { type DayItem, computeDayStats } from '../domain/stats'
 import { dayLabel, dayTitle, formatMin, formatSec, plural } from '../lib/format'
 import { useCapacity, useCategories, useDayItems, useNow, useReserve, useRunningSession } from '../lib/hooks'
@@ -318,12 +319,18 @@ export function DayView() {
 
   const groups = useMemo(() => {
     const all = items ?? []
-    if (mode === 'past') return { open: [] as DayItem[], done: [] as DayItem[], other: [] as DayItem[], all }
+    const none = [] as DayItem[]
+    if (mode === 'past') return { open: none, timed: none, free: none, done: none, other: none, all: sortBySchedule(all) }
     const byId = new Map(all.map((i) => [i.id, i]))
-    let open = all.filter((i) => i.status === 'todo')
-    if (order) open = order.map((id) => byId.get(id)).filter((i): i is DayItem => !!i)
+    const todo = all.filter((i) => i.status === 'todo')
+    // avec une heure : rangées par heure, elles ne se déplacent pas à la main ; les autres suivent l'ordre choisi
+    const timed = sortBySchedule(todo.filter((i) => isHHMM(i.time)))
+    let free = todo.filter((i) => !isHHMM(i.time))
+    if (order) free = order.map((id) => byId.get(id)).filter((i): i is DayItem => !!i && i.status === 'todo' && !isHHMM(i.time))
     return {
-      open,
+      open: [...timed, ...free],
+      timed,
+      free,
       done: all.filter((i) => i.status === 'done'),
       other: all.filter((i) => i.status !== 'todo' && i.status !== 'done'),
       all,
@@ -333,7 +340,7 @@ export function DayView() {
   function onDragEnd(e: DragEndEvent) {
     const { active, over } = e
     if (!over || active.id === over.id) return
-    const ids = groups.open.map((i) => i.id)
+    const ids = groups.free.map((i) => i.id)
     const next = arrayMove(ids, ids.indexOf(String(active.id)), ids.indexOf(String(over.id)))
     setOrder(next)
     void reorderDay(db, selectedDay, next)
@@ -371,14 +378,25 @@ export function DayView() {
     <div>
       <div className="flex items-start justify-between gap-2 pt-1">
         <h1 className="min-w-0 text-2xl font-bold leading-tight tracking-tight">{title}</h1>
-        <button
-          type="button"
-          aria-label="Réglages"
-          onClick={() => setSheet({ type: 'settings' })}
-          className="-mr-2 shrink-0 rounded-full p-2 text-muted active:bg-surface"
-        >
-          <Icon name="gear" />
-        </button>
+        <div className="-mr-2 flex shrink-0 items-center gap-1">
+          <button
+            type="button"
+            aria-label="Emploi du temps"
+            onClick={() => setSheet({ type: 'schedule' })}
+            className="flex items-center gap-1.5 rounded-full bg-accent-soft px-3 py-1.5 text-sm font-semibold text-accent active:scale-95"
+          >
+            <Icon name="agenda" className="size-4" strokeWidth={2.4} />
+            Planning
+          </button>
+          <button
+            type="button"
+            aria-label="Réglages"
+            onClick={() => setSheet({ type: 'settings' })}
+            className="shrink-0 rounded-full p-2 text-muted active:bg-surface"
+          >
+            <Icon name="gear" />
+          </button>
+        </div>
       </div>
       <div className="mt-0.5 flex items-center justify-between gap-2">
         <div className="text-sm text-muted">
@@ -428,13 +446,18 @@ export function DayView() {
           groups.all.map((item) => <ItemRow key={item.id} item={item} {...rowProps} swipeActions={swipeFor(item)} />)}
 
         {loaded && mode !== 'past' && (
-          <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
-            <SortableContext items={groups.open.map((i) => i.id)} strategy={verticalListSortingStrategy}>
-              {groups.open.map((item) => (
-                <SortableRow key={item.id} item={item} {...rowProps} swipeActions={swipeFor(item)} />
-              ))}
-            </SortableContext>
-          </DndContext>
+          <>
+            {groups.timed.map((item) => (
+              <ItemRow key={item.id} item={item} {...rowProps} swipeActions={swipeFor(item)} rootProps={{ role: 'listitem' }} />
+            ))}
+            <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
+              <SortableContext items={groups.free.map((i) => i.id)} strategy={verticalListSortingStrategy}>
+                {groups.free.map((item) => (
+                  <SortableRow key={item.id} item={item} {...rowProps} swipeActions={swipeFor(item)} />
+                ))}
+              </SortableContext>
+            </DndContext>
+          </>
         )}
 
         {loaded && items.length === 0 && (

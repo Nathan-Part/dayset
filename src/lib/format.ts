@@ -45,6 +45,11 @@ export function dayTitle(k: DayKey): string {
   return cap(format(parseDayKey(k), 'EEEE d MMMM', { locale: fr }))
 }
 
+/** « Décembre 2026 » */
+export function monthTitle(k: DayKey): string {
+  return cap(format(parseDayKey(k), 'MMMM yyyy', { locale: fr }))
+}
+
 /** « ven. 13 nov. » */
 export function dayShort(k: DayKey): string {
   return format(parseDayKey(k), 'EEE d MMM', { locale: fr })

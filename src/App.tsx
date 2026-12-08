@@ -28,6 +28,7 @@ import { SettingsSheet } from './views/SettingsSheet'
 import { VersionsSheet } from './views/VersionsSheet'
 import { GapSheet } from './views/GapSheet'
 import { HourlySheet } from './views/HourlySheet'
+import { ScheduleSheet } from './views/ScheduleSheet'
 import { TaskSheet } from './views/TaskSheet'
 import { TimeEntrySheet } from './views/TimeEntrySheet'
 import { Welcome } from './views/Welcome'
@@ -296,6 +297,7 @@ function Shell() {
         />
       )}
       {sheet?.type === 'hourly' && <HourlySheet key={sheet.day} day={sheet.day} onClose={close} />}
+      {sheet?.type === 'schedule' && <ScheduleSheet onClose={close} />}
       {sheet?.type === 'catchUp' && <CatchUpSheet key={sheet.entryId} entryId={sheet.entryId} onClose={close} />}
       {sheet?.type === 'timeEntry' && (
         <TimeEntrySheet
@@ -306,6 +308,7 @@ function Shell() {
           day={sheet.day}
           subtaskId={sheet.subtaskId}
           parentName={sheet.parentName}
+          plannedTime={sheet.plannedTime}
           onClose={close}
         />
       )}

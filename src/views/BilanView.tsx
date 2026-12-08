@@ -6,6 +6,7 @@ import { db } from '../db'
 import { addDays, startOfWeek } from '../domain/dates'
 import { computeGaps } from '../domain/insights'
 import { loadWeekReview } from '../domain/review'
+import { missedSlot } from '../domain/schedule'
 import type { DayItem } from '../domain/stats'
 import { dayLabel, dayShort, formatSec, plural, timeOfDay, weekdayLetter } from '../lib/format'
 import { useCapacity, useCategories, useDayItems, useNow } from '../lib/hooks'
@@ -150,6 +151,9 @@ function DaySummary() {
   // dernière ligne horaire de chaque tâche : c'est là qu'on affiche son total sur plusieurs jours
   const lastTimed = new Map<string, number>()
   timed.forEach((t, idx) => lastTimed.set(t.item.id, idx))
+  // faite en dehors de son créneau : on garde les vraies heures, et on rappelle en petit l'horaire prévu
+  const missed = new Map(items.map((i) => [i.id, missedSlot(i)] as const))
+  const missedAt = (t: (typeof timed)[number], idx: number) => (lastTimed.get(t.item.id) === idx ? missed.get(t.item.id) : null)
   // tâche finie sans horaire, ou dont les étapes cochées avec elle n'ont pas encore leurs heures
   const untimed = items.filter(
     (i) =>
@@ -233,7 +237,9 @@ function DaySummary() {
                   </span>
                   <span className="mt-1.5 size-2.5 shrink-0 rounded-full" style={{ backgroundColor: cat?.color ?? 'var(--accent)' }} />
                   {t.step ? (
-                    <StepLabel item={t.item} step={t.step} running={t.running} />
+                    <StepLabel item={t.item} step={t.step} running={t.running}>
+                      <MissedSlot label={missedAt(t, idx)} />
+                    </StepLabel>
                   ) : (
                     <span className="min-w-0 flex-1 break-words text-sm leading-snug">
                       {t.item.name}
@@ -243,6 +249,7 @@ function DaySummary() {
                       {t.item.status === 'done' && !!t.item.otherDaysSec && lastTimed.get(t.item.id) === idx && (
                         <span className="ml-1 text-xs text-muted">· {formatSec(t.item.spentSec + t.item.otherDaysSec)} au total</span>
                       )}
+                      <MissedSlot label={missedAt(t, idx)} />
                     </span>
                   )}
                   <span className="shrink-0 pt-0.5 text-xs tabular text-muted">{formatSec((t.end - t.start) / 1000)}</span>
@@ -536,7 +543,17 @@ export function BilanView() {
 }
 
 /** Ligne d'une étape dans le résumé : présentée comme une vraie tâche faite, avec la tâche dont elle fait partie. */
-function StepLabel({ item, step, running }: { item: DayItem; step: DayItem['subtasks'][number]; running?: boolean }) {
+function StepLabel({
+  item,
+  step,
+  running,
+  children,
+}: {
+  item: DayItem
+  step: DayItem['subtasks'][number]
+  running?: boolean
+  children?: React.ReactNode
+}) {
   return (
     <span className="min-w-0 flex-1">
       <span className="block break-words text-sm leading-snug">
@@ -550,6 +567,18 @@ function StepLabel({ item, step, running }: { item: DayItem; step: DayItem['subt
           Étape {item.subtasks.indexOf(step) + 1} sur {item.subtasks.length} · {item.name}
         </span>
       </span>
+      {children}
+    </span>
+  )
+}
+
+/** Sous une tâche faite hors de son créneau : l'horaire qui était prévu, en petit et en rouge. */
+function MissedSlot({ label }: { label: string | null | undefined }) {
+  if (!label) return null
+  return (
+    <span className="mt-0.5 flex items-center gap-1 text-[11px] font-medium tabular text-bad">
+      <Icon name="clock" className="size-3 shrink-0" />
+      prévu {label}
     </span>
   )
 }
