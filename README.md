@@ -40,7 +40,7 @@ Every morning, the app answers three questions:
 - **Schedule**: a calendar to plan "from 4 p.m. to 5 p.m." with an existing task or a new one; the duration is worked out from the hours. Timed tasks sit at the top in hour order, turn red once their slot has passed, and the daily summary shows the planned slot in red when the real hours differ.
 - **Subtasks**: split a task into steps, each with its own estimate and timer.
 - **Routines**: every day, on chosen weekdays or every N days, with steps, pauses for holidays, an end date and completion rates over 7 and 30 days.
-- **Time tracking**: one timer at a time, a full-screen focus mode, a mini player on every tab and a "forgotten timer?" prompt after 3 hours.
+- **Time tracking**: a full-screen focus mode, a mini player on every tab and a "forgotten timer?" prompt after 3 hours. Two timers can run at the same time: each task keeps its real hours, and the daily summary marks the overlap ("at the same time as …") and counts the shared time once in the day's total.
 - **Daily summary**: what you did, at what time and for how long, with gaps in the day flagged so you can fill them in.
 - **Weekly review**: completion rate, time per category, estimate accuracy, and suggestions when a routine's estimate keeps drifting.
 - **"I'm going to bed"**: the day switches when you tap it, or automatically at 5 a.m.
@@ -67,7 +67,7 @@ Because nothing is synced, export a backup from time to time in the settings.
 | PWA | `vite-plugin-pwa` (Workbox service worker, web manifest, update prompt) |
 | Drag and drop | dnd-kit |
 | Dates | date-fns |
-| Tests | Vitest + fake-indexeddb, 207 tests on the business rules |
+| Tests | Vitest + fake-indexeddb, 221 tests on the business rules |
 | CI/CD | GitHub Actions → GitHub Pages, optional SFTP deployment |
 
 ### Implementation notes

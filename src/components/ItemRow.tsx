@@ -1,8 +1,9 @@
 import { type HTMLAttributes, type Ref, useState } from 'react'
 import { db } from '../db'
-import { pauseTimer, startTimer } from '../domain/actions'
+import { pauseTimer } from '../domain/actions'
 import { useItemActions } from '../lib/itemActions'
 import { useNav } from '../lib/nav'
+import { useStartTimer } from '../lib/timerStart'
 import { type SwipeAction, Swipeable } from './Swipe'
 
 const scrollIntoViewRef = (el: HTMLElement | null) => el?.scrollIntoView({ block: 'center', behavior: 'smooth' })
@@ -266,6 +267,7 @@ export function SubtaskDropdown({
 }) {
   const key = taskId
   const { toggleStep } = useItemActions()
+  const startTimerFor = useStartTimer()
   const [open, setOpen] = useState(() => openSubtasks.has(key))
   const toggle = () => {
     if (open) openSubtasks.delete(key)
@@ -326,7 +328,9 @@ export function SubtaskDropdown({
                   <button
                     type="button"
                     aria-label={running ? 'Mettre en pause' : `Chrono sur ${st.name}`}
-                    onClick={() => void (running ? pauseTimer(db, Date.now()) : startTimer(db, timerEntryId, Date.now(), st.id))}
+                    onClick={() =>
+                      void (running ? pauseTimer(db, Date.now(), timerEntryId) : startTimerFor(timerEntryId, { subtaskId: st.id }))
+                    }
                     className={`flex size-7 items-center justify-center rounded-full ${running ? 'bg-accent text-on-accent' : 'bg-accent-soft text-accent'}`}
                   >
                     <Icon name={running ? 'pause' : 'play'} className="size-3" fill={!running} />

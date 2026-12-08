@@ -4,7 +4,7 @@ import { CURRENT_VERSION } from '../changelog'
 import { CategoryDot, Icon, inputClass } from '../components/ui'
 import { db } from '../db'
 import { addDays, startOfWeek } from '../domain/dates'
-import { computeGaps } from '../domain/insights'
+import { computeGaps, parallelTime } from '../domain/insights'
 import { loadWeekReview } from '../domain/review'
 import { missedSlot } from '../domain/schedule'
 import type { DayItem } from '../domain/stats'
@@ -182,7 +182,23 @@ function DaySummary() {
     .filter((i) => i.status !== 'done')
     .reduce((n, i) => n + i.subtasks.filter((st) => st.status === 'done' && (i.kind === 'routine' || st.doneDate === day)).length, 0)
   const done = items.filter((i) => i.status === 'done').length
-  const totalSec = items.reduce((n, i) => n + i.spentSec, 0) + timed.filter((t) => t.running).reduce((n, t) => n + (now - t.start) / 1000, 0)
+  // tâches chronométrées en même temps : chacune garde ses heures, mais le total de la journée compte ce temps une fois
+  const parallel = parallelTime(
+    [...new Set(timed.map((t) => t.item.id))].map((id) => timed.filter((t) => t.item.id === id).map((t) => ({ start: t.start, end: t.end }))),
+  )
+  const together = (t: (typeof timed)[number]) => [
+    ...new Set(
+      timed
+        .filter((u) => u.item.id !== t.item.id && Math.min(u.end, t.end) - Math.max(u.start, t.start) >= 60_000)
+        .map((u) => u.item.name),
+    ),
+  ]
+  const totalSec = Math.max(
+    0,
+    items.reduce((n, i) => n + i.spentSec, 0) +
+      timed.filter((t) => t.running).reduce((n, t) => n + (now - t.start) / 1000, 0) -
+      parallel.extraMs / 1000,
+  )
   return (
     <section className="mt-4 rounded-2xl border border-line/70 bg-surface p-4">
       <div className="flex items-center justify-between">
@@ -207,6 +223,7 @@ function DaySummary() {
         {done || !stepsDone ? plural(done, 'chose faite', 'choses faites') : ''}
         {done && stepsDone ? ' + ' : ''}
         {stepsDone > 0 ? plural(stepsDone, 'étape finie', 'étapes finies') : ''} · {formatSec(totalSec)} de travail enregistré
+        {parallel.sharedMs >= 60_000 && <>, dont {formatSec(parallel.sharedMs / 1000)} sur plusieurs tâches à la fois</>}
       </div>
       <button
         type="button"
@@ -238,6 +255,7 @@ function DaySummary() {
                   <span className="mt-1.5 size-2.5 shrink-0 rounded-full" style={{ backgroundColor: cat?.color ?? 'var(--accent)' }} />
                   {t.step ? (
                     <StepLabel item={t.item} step={t.step} running={t.running}>
+                      <Together names={together(t)} />
                       <MissedSlot label={missedAt(t, idx)} />
                     </StepLabel>
                   ) : (
@@ -249,6 +267,7 @@ function DaySummary() {
                       {t.item.status === 'done' && !!t.item.otherDaysSec && lastTimed.get(t.item.id) === idx && (
                         <span className="ml-1 text-xs text-muted">· {formatSec(t.item.spentSec + t.item.otherDaysSec)} au total</span>
                       )}
+                      <Together names={together(t)} />
                       <MissedSlot label={missedAt(t, idx)} />
                     </span>
                   )}
@@ -568,6 +587,19 @@ function StepLabel({
         </span>
       </span>
       {children}
+    </span>
+  )
+}
+
+/** Ligne chronométrée en même temps qu'une autre tâche : les heures en commun sont signalées. */
+function Together({ names }: { names: string[] }) {
+  if (names.length === 0) return null
+  return (
+    <span className="mt-0.5 flex items-start gap-1 text-[11px] font-medium leading-snug text-accent">
+      <Icon name="together" className="mt-px size-3 shrink-0" />
+      <span className="min-w-0 break-words">
+        en même temps que {`«\u00a0${names[0]}\u00a0»`}{names.length > 1 ? ` et ${plural(names.length - 1, 'autre', 'autres')}` : ''}
+      </span>
     </span>
   )
 }

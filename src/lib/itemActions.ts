@@ -15,7 +15,6 @@ import {
   skipEntry,
   undeleteTask,
   unskipEntry,
-  startTimer,
   taskEntryId,
   toggleRoutineStep,
   toggleSubtask,
@@ -26,12 +25,14 @@ import { type DayItem, liveSpentSec } from '../domain/stats'
 import type { Task } from '../domain/types'
 import { dayShort } from './format'
 import { useNav } from './nav'
+import { useStartTimer } from './timerStart'
 import { useToast } from './toast'
 
 /** Gestes communs sur une ligne : cocher, lancer le chrono, ouvrir la fiche. */
 export function useItemActions() {
   const toast = useToast()
   const { setSheet, setFocus } = useNav()
+  const startTimerFor = useStartTimer()
 
   const complete = useCallback(
     async (item: DayItem) => {
@@ -95,13 +96,13 @@ export function useItemActions() {
   const timer = useCallback(
     async (item: DayItem) => {
       if (item.runningSince !== undefined) {
-        await pauseTimer(db, Date.now())
+        // seul ce chrono-là s'arrête : une autre tâche lancée en même temps continue
+        await pauseTimer(db, Date.now(), item.id)
       } else {
-        await startTimer(db, item.id, Date.now())
-        setFocus(item.id)
+        await startTimerFor(item.id, { onStarted: () => setFocus(item.id) })
       }
     },
-    [setFocus],
+    [setFocus, startTimerFor],
   )
 
   const open = useCallback(

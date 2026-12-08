@@ -30,8 +30,9 @@ async function invariants(db: AppDB, now: number, log: string[]) {
   const subtasks = await db.subtasks.toArray()
   const entryIds = new Set(entries.map((e) => e.id))
 
-  // un seul chrono à la fois
-  expect(sessions.filter((s) => s.running === 1).length, `un seul chrono${ctx()}`).toBeLessThanOrEqual(1)
+  // plusieurs chronos peuvent tourner en même temps, mais jamais deux sur le même passage
+  const runningEntries = sessions.filter((s) => s.running === 1).map((s) => s.entryId)
+  expect(new Set(runningEntries).size, `un seul chrono par passage${ctx()}`).toBe(runningEntries.length)
   // aucun temps orphelin, aucune durée négative
   for (const s of sessions) {
     expect(entryIds.has(s.entryId), `session sans passage ${s.id}${ctx()}`).toBe(true)
@@ -150,15 +151,18 @@ async function run(seed: number, steps: number) {
           const e = pick(openToday)
           if (e) {
             const own = subs.filter((s) => s.taskId === e.taskId && s.status === 'todo')
-            say(`lancer le chrono sur ${e.id.slice(-10)}`)
-            await A.startTimer(db, e.id, now, r() < 0.5 ? pick(own)?.id : undefined)
+            const alongside = r() < 0.5
+            say(`lancer le chrono sur ${e.id.slice(-10)}${alongside ? ' (en même temps)' : ''}`)
+            await A.startTimer(db, e.id, now, r() < 0.5 ? pick(own)?.id : undefined, { alongside })
           }
           break
         }
-        case 11:
-          say('pause')
-          await A.pauseTimer(db, now)
+        case 11: {
+          const one = r() < 0.5 ? pick(await db.sessions.where('running').equals(1).toArray()) : undefined
+          say(one ? `pause de ${one.entryId.slice(-10)}` : 'pause')
+          await A.pauseTimer(db, now, one?.entryId)
           break
+        }
         case 12: {
           const e = pick(entries.filter((x) => x.date <= today && x.status !== 'deleted'))
           if (e) { say(`ajouter 10 min à ${e.id.slice(-10)}`); await A.addSession(db, e.id, { durationSec: 600, startAt: now - 600_000, endAt: now }, 'manual') }

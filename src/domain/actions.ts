@@ -108,6 +108,15 @@ async function closeSession(d: AppDB, s: Session, nowMs: number) {
   await d.sessions.update(s.id, { endAt: nowMs, durationSec, running: 0 })
 }
 
+/** Chronos en cours. Plusieurs tâches peuvent tourner en même temps, mais au plus un chrono par passage. */
+function runningSessions(d: AppDB): Promise<Session[]> {
+  return d.sessions.where('running').equals(1).toArray()
+}
+
+async function closeWhere(d: AppDB, nowMs: number, keep: (s: Session) => boolean) {
+  for (const s of await runningSessions(d)) if (keep(s)) await closeSession(d, s, nowMs)
+}
+
 async function hasSessions(d: AppDB, entryId: string) {
   return (await d.sessions.where('entryId').equals(entryId).count()) > 0
 }
@@ -243,8 +252,7 @@ export function completeEntry(d: AppDB, entryId: string, nowMs: number): Promise
     const entry = await d.entries.get(entryId)
     if (!entry || entry.status !== 'todo') return
 
-    const running = await d.sessions.where('running').equals(1).first()
-    if (running && running.entryId === entryId) await closeSession(d, running, nowMs) // RG-64
+    await closeWhere(d, nowMs, (s) => s.entryId === entryId) // RG-64 : seul le chrono de ce passage s'arrête
 
     if (entry.kind === 'routine') {
       const r = await d.routines.get(entry.routineId!)
@@ -377,8 +385,7 @@ export function markDoneOnDay(d: AppDB, entryId: string, nowMs: number): Promise
     for (const o of open) {
       if (o.id === e.id) continue
       // le temps déjà passé sur un passage ouvert n'est pas perdu : il suit la tâche sur le jour où elle est faite
-      const running = await d.sessions.where('running').equals(1).first()
-      if (running?.entryId === o.id) await closeSession(d, running, nowMs)
+      await closeWhere(d, nowMs, (s) => s.entryId === o.id)
       await d.sessions.where('entryId').equals(o.id).modify({ entryId: e.id, date: e.date })
       await d.entries.delete(o.id)
     }
@@ -627,9 +634,8 @@ export function undeleteTask(d: AppDB, taskId: string, nowMs: number): Promise<v
 /** Supprime une tâche et tout ce qui la concerne (passages, temps, étapes). Annulable via snapshotTask/restoreTask. */
 export function deleteTask(d: AppDB, taskId: string, nowMs: number): Promise<void> {
   return tx(d, async () => {
-    const running = await d.sessions.where('running').equals(1).first()
     const entries = await d.entries.where('taskId').equals(taskId).toArray()
-    if (running && entries.some((e) => e.id === running.entryId)) await closeSession(d, running, nowMs)
+    await closeWhere(d, nowMs, (s) => entries.some((e) => e.id === s.entryId))
     if (entries.length) await d.sessions.where('entryId').anyOf(entries.map((e) => e.id)).delete()
     await d.entries.where('taskId').equals(taskId).delete()
     await d.subtasks.where('taskId').equals(taskId).delete()
@@ -675,10 +681,18 @@ export function reorderReserve(d: AppDB, orderedTaskIds: string[]): Promise<void
 /* ------------------------------------------------------------------ */
 
 /**
- * Lance le chrono ; en lancer un autre met le précédent en pause (RG-61).
+ * Lance le chrono. Par défaut, les autres chronos se mettent en pause (RG-61) ;
+ * avec `alongside`, ils continuent : deux tâches faites en même temps gardent chacune leurs vraies heures.
  * Sur une tâche découpée, le chrono porte sur une sous-tâche : la première à faire par défaut (RG-53).
+ * Sur un même passage, il n'y a jamais qu'un chrono : passer à une autre étape arrête la précédente.
  */
-export function startTimer(d: AppDB, entryId: string, nowMs: number, subtaskId?: string): Promise<void> {
+export function startTimer(
+  d: AppDB,
+  entryId: string,
+  nowMs: number,
+  subtaskId?: string,
+  opts: { alongside?: boolean } = {},
+): Promise<void> {
   return tx(d, async () => {
     const e = await d.entries.get(entryId)
     if (!e || e.status !== 'todo') return
@@ -695,10 +709,10 @@ export function startTimer(d: AppDB, entryId: string, nowMs: number, subtaskId?:
       const done = new Set(e.stepsDone ?? [])
       sub = r?.steps?.find((x) => !done.has(x.id))?.id
     }
-    const running = await d.sessions.where('running').equals(1).first()
-    if (running) {
-      if (running.entryId === entryId && running.subtaskId === sub) return
-      await closeSession(d, running, nowMs)
+    const running = await runningSessions(d)
+    if (running.some((s) => s.entryId === entryId && s.subtaskId === sub)) return
+    for (const s of running) {
+      if (s.entryId === entryId || !opts.alongside) await closeSession(d, s, nowMs)
     }
     await d.sessions.add({
       id: newId(),
@@ -713,20 +727,19 @@ export function startTimer(d: AppDB, entryId: string, nowMs: number, subtaskId?:
   })
 }
 
-/** Met le chrono en pause : la session se termine (RG-62). */
-export function pauseTimer(d: AppDB, nowMs: number): Promise<void> {
+/** Met en pause le chrono d'un passage, ou tous les chronos sans passage indiqué : la session se termine (RG-62). */
+export function pauseTimer(d: AppDB, nowMs: number, entryId?: string): Promise<void> {
   return tx(d, async () => {
-    const running = await d.sessions.where('running').equals(1).first()
-    if (running) await closeSession(d, running, nowMs)
+    await closeWhere(d, nowMs, (s) => entryId === undefined || s.entryId === entryId)
   })
 }
 
-/** Chrono oublié : on l'arrête à l'heure indiquée (RG-67). */
-export function stopTimerAt(d: AppDB, endMs: number): Promise<void> {
+/** Chrono oublié : on l'arrête à l'heure indiquée (RG-67). Sans session indiquée : tous les chronos en cours. */
+export function stopTimerAt(d: AppDB, endMs: number, sessionId?: string): Promise<void> {
   return tx(d, async () => {
-    const running = await d.sessions.where('running').equals(1).first()
-    if (!running) return
-    await closeSession(d, running, Math.max(running.startAt ?? endMs, endMs))
+    for (const s of await runningSessions(d)) {
+      if (sessionId === undefined || s.id === sessionId) await closeSession(d, s, Math.max(s.startAt ?? endMs, endMs))
+    }
   })
 }
 
@@ -888,8 +901,7 @@ export function deleteSubtask(d: AppDB, id: string, nowMs: number): Promise<void
   return tx(d, async () => {
     const sub = await d.subtasks.get(id)
     if (!sub) return
-    const running = await d.sessions.where('running').equals(1).first()
-    if (running?.subtaskId === id) await closeSession(d, running, nowMs)
+    await closeWhere(d, nowMs, (s) => s.subtaskId === id)
     await d.subtasks.delete(id)
     const left = await d.subtasks.where('taskId').equals(sub.taskId).count()
     if (left > 0) await syncTaskEstimate(d, sub.taskId)
@@ -905,9 +917,8 @@ export function toggleSubtask(d: AppDB, id: string, nowMs: number): Promise<bool
     const today = todayOf(nowMs)
     const sub = await d.subtasks.get(id)
     if (!sub) return false
-    const running = await d.sessions.where('running').equals(1).first()
     if (sub.status === 'todo') {
-      if (running?.subtaskId === id) await closeSession(d, running, nowMs)
+      await closeWhere(d, nowMs, (s) => s.subtaskId === id)
       await d.subtasks.update(id, { status: 'done', doneDate: today, doneAt: nowMs })
       const subs = await d.subtasks.where('taskId').equals(sub.taskId).toArray()
       if (subs.every((s) => s.status === 'done')) {
@@ -950,10 +961,10 @@ export function toggleRoutineStep(d: AppDB, entryId: string, stepId: string, now
     const r = await d.routines.get(e.routineId!)
     const steps = r?.steps ?? []
     const done = new Set((e.stepsDone ?? []).filter((id) => steps.some((x) => x.id === id)))
-    const running = await d.sessions.where('running').equals(1).first()
     if (!done.has(stepId)) {
       if (e.status !== 'todo') return false
-      if (running?.entryId === e.id && running.subtaskId === stepId) await closeSession(d, running, nowMs)
+      const entryId = e.id
+      await closeWhere(d, nowMs, (s) => s.entryId === entryId && s.subtaskId === stepId)
       done.add(stepId)
       await d.entries.update(e.id, { stepsDone: [...done] })
       if (steps.length > 0 && steps.every((x) => done.has(x.id))) {

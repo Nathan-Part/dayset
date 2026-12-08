@@ -18,7 +18,6 @@ import {
   reorderSubtasks,
   updateSubtask,
   pauseTimer,
-  startTimer,
 } from '../domain/actions'
 import { diffDays, rangeToMs } from '../domain/dates'
 import { durationBetween, slotEnd } from '../domain/schedule'
@@ -28,6 +27,7 @@ import { type TimeStats, deviationPct, spreadLabel, trendLabel } from '../domain
 import type { Category, DayKey, Session, Subtask } from '../domain/types'
 import { dayShort, formatMin, formatSec, timeOfDay } from '../lib/format'
 import { useItemActions } from '../lib/itemActions'
+import { useStartTimer } from '../lib/timerStart'
 import { CategoryDot, Chip, Icon, btnGhost, btnPrimary, btnSoft, inputBase } from './ui'
 
 const PRESETS = [15, 30, 45, 60, 90, 120]
@@ -369,6 +369,7 @@ export function SubtasksEditor({
   onStart?: (entryId: string) => void
 }) {
   const { toggleStep } = useItemActions()
+  const startTimerFor = useStartTimer()
   const [name, setName] = useState('')
   const [minutes, setMinutes] = useState<number | undefined>()
   const [editing, setEditing] = useState<{ id: string; name: string; minutes?: number } | null>(null)
@@ -460,11 +461,8 @@ export function SubtasksEditor({
                     type="button"
                     aria-label={running ? 'Mettre en pause' : `Chrono sur ${st.name}`}
                     onClick={async () => {
-                      if (running) await pauseTimer(db, Date.now())
-                      else {
-                        await startTimer(db, timerEntryId, Date.now(), st.id)
-                        onStart?.(timerEntryId)
-                      }
+                      if (running) await pauseTimer(db, Date.now(), timerEntryId)
+                      else await startTimerFor(timerEntryId, { subtaskId: st.id, onStarted: () => onStart?.(timerEntryId) })
                     }}
                     className={`flex size-7 items-center justify-center rounded-full ${running ? 'bg-accent text-on-accent' : 'bg-accent-soft text-accent'}`}
                   >

@@ -15,6 +15,16 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '2.6',
+    date: '2026-12-08',
+    title: 'Deux chronos en même temps',
+    changes: [
+      'Quand un chrono tourne déjà, en lancer un autre te demande : « En même temps » ou mettre le premier en pause.',
+      'Chaque chrono a sa ligne dans le lecteur en bas de l\'écran et se met en pause séparément.',
+      'Chaque tâche garde ses vraies heures ; dans le bilan, elle est marquée « en même temps que … » et les heures communes ne sont comptées qu\'une fois dans le total de la journée.',
+    ],
+  },
+  {
     version: '2.5',
     date: '2026-12-08',
     title: 'Emploi du temps : planifier ses tâches à heure fixe',

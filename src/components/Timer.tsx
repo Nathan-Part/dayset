@@ -1,12 +1,13 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { db, getMeta, setMeta } from '../db'
-import { pauseTimer, startTimer } from '../domain/actions'
+import { pauseTimer } from '../domain/actions'
 import { loadItem } from '../domain/queries'
 import { type DayItem, currentStep, liveSpentSec, liveStepSec } from '../domain/stats'
 import { formatClock, formatMin } from '../lib/format'
-import { useNow, useRunning } from '../lib/hooks'
+import { useNow, useRunningItems } from '../lib/hooks'
 import { useItemActions } from '../lib/itemActions'
 import { useNav } from '../lib/nav'
+import { useStartTimer } from '../lib/timerStart'
 import { Icon, btnGhost, btnPrimary } from './ui'
 
 const LONG_SEC = 3600
@@ -56,44 +57,56 @@ function LongTaskAlert({ item, total }: { item: DayItem; total: number }) {
   )
 }
 
-/** Barre visible sur tous les onglets tant qu'un chrono tourne. */
+/** Hauteur d'une ligne du mini-lecteur (rem), pour décaler le bouton + et le bas de page. */
+export const PLAYER_ROW_REM = 3.25
+
+/** Barre visible sur tous les onglets tant qu'un chrono tourne : une ligne par tâche en cours. */
 export function MiniPlayer() {
-  const { setFocus } = useNav()
-  const running = useRunning()
+  const running = useRunningItems()
   const now = useNow(1000)
-  const alert = useLongTaskAlert(running?.item, now)
-  if (!running) return null
-  const { item } = running
+  if (!running?.length) return null
+  return (
+    <div className="pointer-events-none fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+4.25rem)] z-30 flex justify-center px-3">
+      <div className="flex w-full max-w-md flex-col gap-1">
+        {running.map(({ item }) => (
+          <MiniRow key={item.id} item={item} now={now} together={running.length > 1} />
+        ))}
+      </div>
+    </div>
+  )
+}
+
+function MiniRow({ item, now, together }: { item: DayItem; now: number; together: boolean }) {
+  const { setFocus } = useNav()
+  const alert = useLongTaskAlert(item, now)
   // sur une tâche ou une routine découpée, le chrono affiché est celui de l'étape en cours
   const step = item.runningSubtaskId ? item.subtasks.find((x) => x.id === item.runningSubtaskId) : undefined
   const spent = step ? liveStepSec(item, step.id, now) : liveSpentSec(item, now)
   const est = step ? step.estimateMin : item.estimateMin
   return (
-    <div className="pointer-events-none fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+4.25rem)] z-30 flex justify-center px-3">
-      <div className="pointer-events-auto flex w-full max-w-md items-center gap-3 rounded-2xl bg-accent px-3 py-2 text-on-accent shadow-lg">
-        <button type="button" className="min-w-0 flex-1 text-left" onClick={() => setFocus(item.id)}>
-          <div className="truncate text-sm font-semibold">{step ? step.name : item.name}</div>
-          {alert.show ? (
-            <div className="mt-0.5 w-fit max-w-full truncate rounded-md bg-bad px-1.5 text-xs font-semibold text-on-accent">
-              Plus d'1 h : change de tâche ou arrête-toi !
-            </div>
-          ) : (
-            <div className="truncate text-xs opacity-80">
-              {step ? `Étape de « ${item.name} »` : 'Chrono en cours'}
-              {est ? ` · estimé ${formatMin(est)}` : ''}
-            </div>
-          )}
-        </button>
-        <span className="text-lg font-semibold tabular">{formatClock(spent)}</span>
-        <button
-          type="button"
-          aria-label="Mettre en pause"
-          onClick={() => void pauseTimer(db, Date.now())}
-          className="flex size-9 items-center justify-center rounded-full bg-on-accent/20 active:scale-90"
-        >
-          <Icon name="pause" className="size-4" />
-        </button>
-      </div>
+    <div className="pointer-events-auto flex w-full items-center gap-3 rounded-2xl bg-accent px-3 py-2 text-on-accent shadow-lg">
+      <button type="button" className="min-w-0 flex-1 text-left" onClick={() => setFocus(item.id)}>
+        <div className="truncate text-sm font-semibold">{step ? step.name : item.name}</div>
+        {alert.show ? (
+          <div className="mt-0.5 w-fit max-w-full truncate rounded-md bg-bad px-1.5 text-xs font-semibold text-on-accent">
+            Plus d'1 h : change de tâche ou arrête-toi !
+          </div>
+        ) : (
+          <div className="truncate text-xs opacity-80">
+            {step ? `Étape de « ${item.name} »` : together ? 'En même temps' : 'Chrono en cours'}
+            {est ? ` · estimé ${formatMin(est)}` : ''}
+          </div>
+        )}
+      </button>
+      <span className="text-lg font-semibold tabular">{formatClock(spent)}</span>
+      <button
+        type="button"
+        aria-label={`Mettre en pause ${item.name}`}
+        onClick={() => void pauseTimer(db, Date.now(), item.id)}
+        className="flex size-9 items-center justify-center rounded-full bg-on-accent/20 active:scale-90"
+      >
+        <Icon name="pause" className="size-4" />
+      </button>
     </div>
   )
 }
@@ -108,7 +121,11 @@ export function FocusScreen({ entryId, onClose }: { entryId: string; onClose: ()
   }, [entryId])
   const now = useNow(1000)
   const { complete, toggleStep } = useItemActions()
+  const { setFocus } = useNav()
+  const startTimerFor = useStartTimer()
   const alert = useLongTaskAlert(item ?? undefined, now)
+  // les autres tâches chronométrées en même temps
+  const others = (useRunningItems() ?? []).filter((r) => r.item.id !== entryId)
 
   if (!item) return null
   const subtasks = item.subtasks
@@ -204,7 +221,7 @@ export function FocusScreen({ entryId, onClose }: { entryId: string; onClose: ()
                     <button
                       type="button"
                       disabled={st.status === 'done' || item.status !== 'todo'}
-                      onClick={() => void startTimer(db, entryId, Date.now(), st.id)}
+                      onClick={() => void startTimerFor(entryId, { subtaskId: st.id })}
                       className={`min-w-0 flex-1 break-words text-left leading-snug ${st.status === 'done' ? 'text-muted line-through' : ''} ${
                         isCurrent ? 'font-semibold text-accent' : ''
                       }`}
@@ -223,13 +240,33 @@ export function FocusScreen({ entryId, onClose }: { entryId: string; onClose: ()
           </div>
         )}
         {note && <p className="mt-6 max-w-xs whitespace-pre-wrap text-sm text-muted">{note}</p>}
+        {others.length > 0 && (
+          <div className="mt-6 w-full max-w-xs">
+            <div className="text-xs font-semibold uppercase tracking-wide text-muted">Aussi en cours</div>
+            <ul className="mt-1.5 space-y-1.5">
+              {others.map(({ item: o }) => (
+                <li key={o.id}>
+                  <button
+                    type="button"
+                    onClick={() => setFocus(o.id)}
+                    className="flex w-full items-center gap-2 rounded-xl bg-accent-soft px-3 py-2 text-left text-sm text-accent"
+                  >
+                    <span className="min-w-0 flex-1 truncate font-medium">{o.name}</span>
+                    <span className="font-semibold tabular">{formatClock(liveSpentSec(o, now))}</span>
+                    <Icon name="right" className="size-4 shrink-0" />
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+        )}
       </div>
 
       <div className="mx-auto flex w-full max-w-sm gap-3">
         <button
           type="button"
           className={`${btnGhost} flex-1 py-3.5 text-base`}
-          onClick={() => (running ? pauseTimer(db, Date.now()) : startTimer(db, item.id, Date.now()))}
+          onClick={() => void (running ? pauseTimer(db, Date.now(), item.id) : startTimerFor(item.id))}
         >
           <Icon name={running ? 'pause' : 'play'} fill={!running} className="size-5" />
           {running ? 'Pause' : currentSub && !(currentSub.spentSec ?? 0) ? 'Lancer' : 'Reprendre'}

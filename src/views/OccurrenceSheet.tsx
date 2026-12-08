@@ -12,7 +12,6 @@ import {
   postponeEntry,
   reopenEntry,
   skipEntry,
-  startTimer,
   unskipEntry,
 } from '../domain/actions'
 import { addDays } from '../domain/dates'
@@ -21,7 +20,8 @@ import { frequencyLabel, isPaused, isRoutineScheduledOn } from '../domain/routin
 import { dayShort, formatMin } from '../lib/format'
 import { useItemActions } from '../lib/itemActions'
 import { useNav } from '../lib/nav'
-import { useNow, useRunningSession } from '../lib/hooks'
+import { useNow, useRunningSessions } from '../lib/hooks'
+import { useStartTimer } from '../lib/timerStart'
 import { useToast } from '../lib/toast'
 
 /** Fiche d'une occurrence de routine sur un jour donné. */
@@ -34,7 +34,8 @@ export function OccurrenceSheet({ entryId, onClose }: { entryId: string; onClose
   }, [entryId])
   const pauses = useLiveQuery(() => db.pauses.toArray(), []) ?? []
   const sessions = useLiveQuery(() => db.sessions.where('entryId').equals(entryId).toArray(), [entryId]) ?? []
-  const running = useRunningSession()
+  const running = useRunningSessions()
+  const startTimerFor = useStartTimer()
   const { complete } = useItemActions()
   const toast = useToast()
   const [pickDay, setPickDay] = useState(false)
@@ -47,7 +48,7 @@ export function OccurrenceSheet({ entryId, onClose }: { entryId: string; onClose
   const blocked = (d: string) =>
     d === item.date || (isRoutineScheduledOn(routine, d) && !isPaused(pauses, routine.id, d))
   const canMove = Array.from({ length: 14 }, (_, i) => addDays(moveMin, i)).some((d) => !blocked(d))
-  const timerOn = running?.entryId === item.id
+  const timerOn = !!running?.some((s) => s.entryId === item.id)
 
   const move = async (target: string) => {
     try {
@@ -102,12 +103,14 @@ export function OccurrenceSheet({ entryId, onClose }: { entryId: string; onClose
             type="button"
             className={btnSoft}
             onClick={async () => {
-              if (timerOn) await pauseTimer(db, Date.now())
-              else {
-                await startTimer(db, item.id, Date.now())
-                onClose()
-                setFocus(item.id)
-              }
+              if (timerOn) await pauseTimer(db, Date.now(), item.id)
+              else
+                await startTimerFor(item.id, {
+                  onStarted: () => {
+                    onClose()
+                    setFocus(item.id)
+                  },
+                })
             }}
           >
             <Icon name={timerOn ? 'pause' : 'play'} fill={!timerOn} className="size-4" />

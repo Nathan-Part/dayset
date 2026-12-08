@@ -154,3 +154,42 @@ export function computeGaps(
   }
   return gaps
 }
+
+type Span = { start: number; end: number }
+
+/** Intervalles fusionnés : ce qui se chevauche ne compte qu'une fois. */
+export function mergeSpans(spans: Span[]): Span[] {
+  const out: Span[] = []
+  for (const s of [...spans].filter((x) => x.end > x.start).sort((a, b) => a.start - b.start)) {
+    const last = out[out.length - 1]
+    if (last && s.start <= last.end) last.end = Math.max(last.end, s.end)
+    else out.push({ ...s })
+  }
+  return out
+}
+
+/**
+ * Tâches chronométrées en même temps. Chaque groupe = les intervalles d'une tâche.
+ * `sharedMs` : temps pendant lequel au moins deux tâches tournaient ;
+ * `extraMs` : ce qui serait compté deux fois en additionnant les tâches (à retirer d'un total « à l'horloge »).
+ */
+export function parallelTime(groups: Span[][]): { sharedMs: number; extraMs: number } {
+  const merged = groups.map(mergeSpans)
+  const events = merged.flat().flatMap((s) => [
+    { t: s.start, d: 1 },
+    { t: s.end, d: -1 },
+  ])
+  events.sort((a, b) => a.t - b.t || a.d - b.d)
+  let count = 0
+  let prev = 0
+  let shared = 0
+  let union = 0
+  for (const e of events) {
+    if (count >= 1) union += e.t - prev
+    if (count >= 2) shared += e.t - prev
+    count += e.d
+    prev = e.t
+  }
+  const sum = merged.flat().reduce((n, s) => n + (s.end - s.start), 0)
+  return { sharedMs: shared, extraMs: sum - union }
+}

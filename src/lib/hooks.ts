@@ -60,17 +60,23 @@ export function useCategories() {
   }, [all])
 }
 
-/** Chrono en cours, s'il y en a un. */
-export function useRunningSession() {
-  return useLiveQuery(() => db.sessions.where('running').equals(1).first(), [])
+/** Chronos en cours (plusieurs tâches peuvent tourner en même temps), du plus ancien au plus récent. */
+export function useRunningSessions() {
+  return useLiveQuery(
+    async () => (await db.sessions.where('running').equals(1).toArray()).sort((a, b) => (a.startAt ?? 0) - (b.startAt ?? 0)),
+    [],
+  )
 }
 
-/** Chrono en cours avec le passage concerné. */
-export function useRunning() {
+/** Chronos en cours avec leur passage. */
+export function useRunningItems() {
   return useLiveQuery(async () => {
-    const session = await db.sessions.where('running').equals(1).first()
-    if (!session) return null
-    const item = await loadItem(db, session.entryId)
-    return item ? { session, item } : null
+    const sessions = (await db.sessions.where('running').equals(1).toArray()).sort((a, b) => (a.startAt ?? 0) - (b.startAt ?? 0))
+    const out: { session: (typeof sessions)[number]; item: DayItem }[] = []
+    for (const session of sessions) {
+      const item = await loadItem(db, session.entryId)
+      if (item) out.push({ session, item })
+    }
+    return out
   }, [])
 }

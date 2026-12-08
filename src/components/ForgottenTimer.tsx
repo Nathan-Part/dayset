@@ -31,7 +31,7 @@ export function ForgottenTimer({ session, name, onDone }: { session: Session; na
           type="button"
           className={`${btnPrimary} w-full`}
           onClick={async () => {
-            await stopTimerAt(db, endAt)
+            await stopTimerAt(db, endAt, session.id)
             onDone()
           }}
         >
@@ -41,7 +41,7 @@ export function ForgottenTimer({ session, name, onDone }: { session: Session; na
           type="button"
           className={`${btnGhost} w-full`}
           onClick={async () => {
-            await pauseTimer(db, Date.now())
+            await pauseTimer(db, Date.now(), session.entryId)
             onDone()
           }}
         >

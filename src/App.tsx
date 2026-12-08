@@ -5,7 +5,7 @@ import { ForgottenTimer } from './components/ForgottenTimer'
 import { backfillStepTimes, cleanupReopenedTimes } from './domain/actions'
 import { CatchUpSheet } from './views/CatchUpSheet'
 import { DayLineSheet } from './views/DayLineSheet'
-import { FocusScreen, MiniPlayer } from './components/Timer'
+import { FocusScreen, MiniPlayer, PLAYER_ROW_REM } from './components/Timer'
 import { Icon, type IconName, btnGhost, btnPrimary } from './components/ui'
 import { META, db, getMeta } from './db'
 import { type Sleep, getSleep, setSleep } from './domain/dates'
@@ -13,7 +13,7 @@ import { copiesDb, takeDailyCopy } from './domain/copies'
 import { useToast } from './lib/toast'
 import { absenceToConfirm, runRollover } from './domain/rollover'
 import { dayShort, plural } from './lib/format'
-import { useReserve, useRunning, useRunningSession, useToday } from './lib/hooks'
+import { useReserve, useRunningItems, useRunningSessions, useToday } from './lib/hooks'
 import { NavContext, type SheetState, type Tab } from './lib/nav'
 import { AddSheet } from './views/AddSheet'
 import { BilanView } from './views/BilanView'
@@ -112,7 +112,7 @@ function TabBar({ tab, setTab, today }: { tab: Tab; setTab: (t: Tab) => void; to
 function Shell() {
   const today = useToday()
   const onboarded = useLiveQuery(() => getMeta<boolean>(db, META.onboarded, false), [])
-  const running = useRunningSession()
+  const running = useRunningSessions()
   const { needRefresh, updateServiceWorker } = useRegisterSW()
 
   const [ready, setReady] = useState(false)
@@ -127,8 +127,9 @@ function Shell() {
     const id = setTimeout(() => setHighlight(null), 3500)
     return () => clearTimeout(id)
   }, [highlight])
-  const [okTimer, setOkTimer] = useState<string | null>(null)
-  const runningItem = useRunning()
+  // chronos oubliés pour lesquels on a déjà répondu « il tourne toujours »
+  const [okTimers, setOkTimers] = useState<string[]>([])
+  const runningItems = useRunningItems()
 
   // quand le jour change, la vue suit si l'on regardait « aujourd'hui »
   const prevToday = useRef(today)
@@ -156,10 +157,12 @@ function Shell() {
   }, [today, rollover])
 
   // un chrono qui tournait à minuit garde son passage ; on clôt à son arrêt (RG-04)
-  const prevRunning = useRef<string | undefined>(undefined)
+  const prevRunning = useRef<string[]>([])
   useEffect(() => {
-    if (prevRunning.current && !running) void runRollover(db, Date.now())
-    prevRunning.current = running?.id
+    if (!running) return
+    const ids = running.map((s) => s.id)
+    if (prevRunning.current.some((id) => !ids.includes(id))) void runRollover(db, Date.now())
+    prevRunning.current = ids
   }, [running])
 
   // « Je vais dormir » est aussi gardé dans la base : on le reprend s'il est plus récent
@@ -235,7 +238,14 @@ function Shell() {
   if (!onboarded) return <Welcome onDone={() => undefined} />
 
   const close = () => setSheet(null)
-  const withPlayer = !!running
+  // le mini-lecteur a une ligne par chrono en cours
+  const playerRem = (running?.length ?? 0) * PLAYER_ROW_REM
+  const forgotten = runningItems?.find(
+    (r) =>
+      !okTimers.includes(r.session.id) &&
+      r.session.startAt !== undefined &&
+      (Date.now() - r.session.startAt > 3 * 3_600_000 || r.session.date < today),
+  )
 
   return (
     <NavContext.Provider value={nav}>
@@ -250,7 +260,7 @@ function Shell() {
         </div>
       )}
 
-      <main className="mx-auto min-h-dvh max-w-md px-4 pb-44 pt-4">
+      <main className="mx-auto min-h-dvh max-w-md px-4 pb-44 pt-4" style={playerRem > PLAYER_ROW_REM ? { paddingBottom: `${11 + playerRem - PLAYER_ROW_REM}rem` } : undefined}>
         {tab === 'day' && <DayView />}
         {tab === 'reserve' && <ReserveView />}
         {tab === 'routines' && <RoutinesView />}
@@ -260,7 +270,7 @@ function Shell() {
       {(tab === 'day' || tab === 'reserve') && (
         <div
           className="pointer-events-none fixed inset-x-0 z-20 flex justify-center px-4"
-          style={{ bottom: `calc(env(safe-area-inset-bottom) + ${withPlayer ? 8.25 : 5}rem)` }}
+          style={{ bottom: `calc(env(safe-area-inset-bottom) + ${5 + playerRem}rem)` }}
         >
           <div className="flex w-full max-w-md justify-end">
             <button
@@ -312,16 +322,14 @@ function Shell() {
           onClose={close}
         />
       )}
-      {runningItem &&
-        okTimer !== runningItem.session.id &&
-        runningItem.session.startAt !== undefined &&
-        (Date.now() - runningItem.session.startAt > 3 * 3_600_000 || runningItem.session.date < today) && (
-          <ForgottenTimer
-            session={runningItem.session}
-            name={runningItem.item.name}
-            onDone={() => setOkTimer(runningItem.session.id)}
-          />
-        )}
+      {forgotten && (
+        <ForgottenTimer
+          key={forgotten.session.id}
+          session={forgotten.session}
+          name={forgotten.item.name}
+          onDone={() => setOkTimers((ids) => [...ids, forgotten.session.id])}
+        />
+      )}
       {focusEntryId && <FocusScreen entryId={focusEntryId} onClose={() => setFocus(null)} />}
     </NavContext.Provider>
   )

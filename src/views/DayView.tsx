@@ -19,7 +19,7 @@ import { addDays, naturalDayOf, setSleep, weekdayIndex } from '../domain/dates'
 import { isHHMM, sortBySchedule } from '../domain/schedule'
 import { type DayItem, computeDayStats } from '../domain/stats'
 import { dayLabel, dayTitle, formatMin, formatSec, plural } from '../lib/format'
-import { useCapacity, useCategories, useDayItems, useNow, useReserve, useRunningSession } from '../lib/hooks'
+import { useCapacity, useCategories, useDayItems, useNow, useReserve, useRunningSessions } from '../lib/hooks'
 import { useItemActions } from '../lib/itemActions'
 import { useNav } from '../lib/nav'
 import { useToast } from '../lib/toast'
@@ -182,6 +182,17 @@ function Timeline({ items, day, now }: { items: DayItem[]; day: string; now: num
     })),
   )
   if (segs.length === 0) return null
+  // deux tâches chronométrées en même temps : chacune sur sa propre ligne de la frise
+  const laneEnds: number[] = []
+  const lanes = [...segs]
+    .sort((a, b) => a.start - b.start)
+    .map((sg) => {
+      let lane = laneEnds.findIndex((end) => end <= sg.start)
+      if (lane === -1) lane = laneEnds.push(0) - 1
+      laneEnds[lane] = sg.end
+      return { ...sg, lane }
+    })
+  const laneCount = Math.max(1, laneEnds.length)
   const from = Math.max(0, Math.min(7, Math.floor(Math.min(...segs.map((s) => s.start)))))
   // la journée peut finir après minuit (jusqu'à 5 h) : la frise suit
   const to = Math.min(29, Math.max(22, Math.ceil(Math.max(...segs.map((s) => s.end)))))
@@ -189,13 +200,19 @@ function Timeline({ items, day, now }: { items: DayItem[]; day: string; now: num
   return (
     <div className="mt-3">
       <div className="text-xs text-muted">Frise</div>
-      <div className="relative mt-1 h-3 overflow-hidden rounded-full bg-line" aria-label="Frise du temps réel">
-        {segs.map((s, i) => (
+      <div className={`relative mt-1 overflow-hidden rounded-full bg-line ${laneCount > 1 ? 'h-4' : 'h-3'}`} aria-label="Frise du temps réel">
+        {lanes.map((s, i) => (
           <span
             key={i}
             title={s.name}
-            className="absolute inset-y-0 rounded-full"
-            style={{ left: pct(s.start), width: `max(3px, calc(${pct(s.end)} - ${pct(s.start)}))`, backgroundColor: s.color }}
+            className="absolute rounded-full"
+            style={{
+              left: pct(s.start),
+              width: `max(3px, calc(${pct(s.end)} - ${pct(s.start)}))`,
+              top: `${(s.lane / laneCount) * 100}%`,
+              height: `${100 / laneCount}%`,
+              backgroundColor: s.color,
+            }}
           />
         ))}
       </div>
@@ -301,8 +318,8 @@ export function DayView() {
   const { today, selectedDay, setSelectedDay, setSheet } = useNav()
   const items = useDayItems(selectedDay, today)
   const { byId: categories } = useCategories()
-  const running = useRunningSession()
-  const now = useNow(running ? 1000 : 20_000)
+  const running = useRunningSessions()
+  const now = useNow(running?.length ? 1000 : 20_000)
   const actions = useItemActions()
   const [order, setOrder] = useState<string[] | null>(null)
   const [showOther, setShowOther] = useState(false)

@@ -12,16 +12,16 @@ import {
   pauseTimer,
   planTask,
   reopenEntry,
-  startTimer,
   updateTask,
 } from '../domain/actions'
 import { addDays, diffDays } from '../domain/dates'
 import { loadTaskDetail } from '../domain/queries'
 import type { Entry, Session } from '../domain/types'
 import { dayLabel, dayShort, dayTitle, formatMin, formatSec, plural } from '../lib/format'
-import { useCategories, useRunningSession } from '../lib/hooks'
+import { useCategories, useRunningSessions } from '../lib/hooks'
 import { useItemActions } from '../lib/itemActions'
 import { useNav } from '../lib/nav'
+import { useStartTimer } from '../lib/timerStart'
 import { useToast } from '../lib/toast'
 
 function historyText(e: Entry): string {
@@ -44,7 +44,8 @@ function historyText(e: Entry): string {
 export function TaskSheet({ taskId, entryId, onClose }: { taskId: string; entryId?: string; onClose: () => void }) {
   const { today, setFocus } = useNav()
   const detail = useLiveQuery(() => loadTaskDetail(db, taskId), [taskId])
-  const running = useRunningSession()
+  const runningAll = useRunningSessions()
+  const startTimerFor = useStartTimer()
   const { active: categories } = useCategories()
   const { completeTaskById } = useItemActions()
   const toast = useToast()
@@ -57,7 +58,8 @@ export function TaskSheet({ taskId, entryId, onClose }: { taskId: string; entryI
     (entryId ? history.find((e) => e.id === entryId) : undefined) ?? openEntry ?? history[history.length - 1]
   const isTodo = task.status === 'todo'
   const tomorrow = addDays(today, 1)
-  const timerOn = !!openEntry && running?.entryId === openEntry.id
+  const running = openEntry ? runningAll?.find((s) => s.entryId === openEntry.id) : undefined
+  const timerOn = !!running
   const pastCtx = !!ctx && ctx.date < today && ctx.status === 'not_done' && isTodo
 
   const status = !isTodo
@@ -132,12 +134,14 @@ export function TaskSheet({ taskId, entryId, onClose }: { taskId: string; entryI
               type="button"
               className={btnSoft}
               onClick={async () => {
-                if (timerOn) await pauseTimer(db, Date.now())
-                else {
-                  await startTimer(db, openEntry.id, Date.now())
-                  onClose()
-                  setFocus(openEntry.id)
-                }
+                if (timerOn) await pauseTimer(db, Date.now(), openEntry.id)
+                else
+                  await startTimerFor(openEntry.id, {
+                    onStarted: () => {
+                      onClose()
+                      setFocus(openEntry.id)
+                    },
+                  })
               }}
             >
               <Icon name={timerOn ? 'pause' : 'play'} fill={!timerOn} className="size-4" />
