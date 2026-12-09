@@ -12,7 +12,7 @@ import type { DayItem } from '../domain/stats'
 import { liveSpentSec, liveStepSec } from '../domain/stats'
 import type { Category } from '../domain/types'
 import { dayShort, formatClock, formatMin, formatSec } from '../lib/format'
-import { slotLabel, slotState } from '../domain/schedule'
+import { slotLabel, slotLen, slotState } from '../domain/schedule'
 import { CategoryDot, Icon } from './ui'
 
 export type RowMode = 'today' | 'future' | 'past'
@@ -87,7 +87,7 @@ export function ItemRow({
         }`}
       >
         <Icon name="clock" className="size-3" />
-        {slotLabel(item.time, item.estimateMin)}
+        {slotLabel(item.time, slotLen(item))}
         {late ? ' · en retard' : slot === 'now' ? ' · maintenant' : ''}
       </span>,
     )

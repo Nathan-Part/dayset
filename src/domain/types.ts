@@ -23,6 +23,8 @@ export interface Task {
   dueDate?: DayKey
   /** Heure prévue « HH:MM », facultative. */
   time?: string
+  /** Durée du créneau horaire quand elle diffère de la durée (tâche ou routine découpée), en minutes. */
+  slotMin?: number
   note?: string
   /** À faire sur place (maison, ordinateur…) ; absent = faisable partout, avec le téléphone. */
   onSite?: boolean
@@ -72,6 +74,8 @@ export interface Routine {
   estimateMin?: number
   /** Heure prévue « HH:MM », facultative. */
   time?: string
+  /** Durée du créneau horaire quand elle diffère de la durée (tâche ou routine découpée), en minutes. */
+  slotMin?: number
   note?: string
   frequency: Frequency
   startDate: DayKey
@@ -111,6 +115,8 @@ export interface Entry {
   categoryIdSnapshot?: string
   /** Heure prévue au moment de la clôture (null = pas d'heure) ; absente sur les passages plus anciens. */
   timeSnapshot?: string | null
+  /** Durée du créneau figée à la clôture (null = aucune). */
+  slotMinSnapshot?: number | null
   closedAt?: number
   doneAt?: number
   /** Routines : étapes cochées pour cette occurrence. */

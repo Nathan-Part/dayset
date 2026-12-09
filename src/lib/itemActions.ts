@@ -57,6 +57,7 @@ export function useItemActions() {
         estimateMin: item.estimateMin,
         day: item.date > today ? today : item.date,
         plannedTime: item.time,
+        plannedMin: item.slotMin,
       })
     },
     [toast, setSheet],
@@ -80,6 +81,7 @@ export function useItemActions() {
         estimateMin: task.estimateMin,
         day: today,
         plannedTime: task.time,
+        plannedMin: task.slotMin,
       })
     },
     [toast, setSheet],

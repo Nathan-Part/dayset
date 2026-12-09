@@ -13,6 +13,7 @@ import {
   isHHMM,
   slotEnd,
   slotLabel,
+  slotLen,
   slotState,
   sortBySchedule,
 } from '../domain/schedule'
@@ -34,6 +35,8 @@ interface Pick {
   onSite: boolean
   time?: string
   estimateMin?: number
+  /** Durée du créneau réglée à part (découpée). */
+  slotMin?: number
   /** Découpée : sa durée est la somme de ses étapes. */
   hasSteps: boolean
   /** Jour prévu ; absent = en réserve. */
@@ -46,7 +49,7 @@ interface Pick {
 function pickInfo(p: Pick, day: DayKey, today: DayKey): string {
   if (!p.day) return p.needsReview ? 'à replanifier' : 'en réserve'
   const when = p.kind === 'routine' ? 'routine' : p.day === day ? 'ce jour-là' : dayLabel(p.day, today).toLowerCase()
-  return p.time ? `${when} · ${slotLabel(p.time, p.estimateMin)}` : when
+  return p.time ? `${when} · ${slotLabel(p.time, slotLen(p))}` : when
 }
 
 /** Ordre : tout ce qui est prévu ce jour-là (sans heure d'abord), puis la réserve, puis les autres jours. */
@@ -75,11 +78,10 @@ export function ScheduleSheet({ onClose }: { onClose: () => void }) {
   const [busy, setBusy] = useState(false)
   const formRef = useRef<HTMLDivElement>(null)
 
-  // une tâche découpée a la durée de ses étapes : la fin se lit, elle ne se règle pas
-  const locked = !!selected?.hasSteps
-  const effectiveEnd = locked ? (slotEnd(start, selected!.estimateMin) ?? '') : end
+  // une tâche découpée garde la durée de ses étapes : la fin règle seulement la durée du créneau
+  const effectiveEnd = end
   const duration = isHHMM(start) && effectiveEnd ? durationBetween(start, effectiveEnd) : null
-  const badEnd = !locked && !!end && duration === null
+  const badEnd = !!end && duration === null
   const name = selected ? selected.name : text.trim()
   const valid = isHHMM(start) && !badEnd && name.length > 0
   const editing = !!selected && selected.day === day && !!selected.time
@@ -92,7 +94,7 @@ export function ScheduleSheet({ onClose }: { onClose: () => void }) {
   const changeStart = (v: string) => {
     setStartTouched(true)
     // la durée est gardée : la fin suit le début
-    if (!locked && isHHMM(start) && isHHMM(v) && end) {
+    if (isHHMM(start) && isHHMM(v) && end) {
       const d = durationBetween(start, end)
       if (d) setEnd(addMinutes(v, d))
     }
@@ -108,7 +110,7 @@ export function ScheduleSheet({ onClose }: { onClose: () => void }) {
       setStartTouched(true)
     }
     // la durée déjà connue de la tâche s'affiche comme heure de fin (modifiable)
-    setEnd(!p.hasSteps ? (slotEnd(time, p.estimateMin) ?? '') : '')
+    setEnd(slotEnd(time, slotLen(p)) ?? '')
   }
 
   const editSlot = (item: DayItem) => {
@@ -131,14 +133,19 @@ export function ScheduleSheet({ onClose }: { onClose: () => void }) {
     try {
       const nowMs = Date.now()
       // une fin indiquée donne la durée ; pas de fin = pas de durée (sauf tâche découpée)
-      const estimateMin = locked ? undefined : duration ?? null
+      const estimateMin = duration ?? null
       if (selected?.kind === 'routine') {
         // l'heure d'une routine vaut pour tous ses jours
-        await updateRoutine(db, selected.id, locked ? { time: start } : { time: start, estimateMin: estimateMin ?? undefined }, nowMs)
+        await updateRoutine(
+          db,
+          selected.id,
+          selected.hasSteps ? { time: start, slotMin: estimateMin ?? undefined } : { time: start, estimateMin: estimateMin ?? undefined, slotMin: undefined },
+          nowMs,
+        )
       } else if (selected) await scheduleTask(db, selected.id, { day, time: start, estimateMin }, nowMs)
       else await addTask(db, { name: text, plan: day, time: start, estimateMin: estimateMin ?? undefined }, nowMs)
       toast({
-        text: `${name} · ${dayLabel(day, today).toLowerCase()} ${slotLabel(start, locked ? selected!.estimateMin : (duration ?? undefined))}`,
+        text: `${name} · ${dayLabel(day, today).toLowerCase()} ${slotLabel(start, duration ?? undefined)}`,
         duration: 3000,
       })
       // le créneau suivant commence où celui-ci finit (un autre jour reprend l'heure par défaut)
@@ -158,6 +165,7 @@ export function ScheduleSheet({ onClose }: { onClose: () => void }) {
     onSite: !!task.onSite,
     time: task.time,
     estimateMin: task.estimateMin,
+    slotMin: task.slotMin,
     hasSteps,
     day: d,
     needsReview: task.needsReview,
@@ -174,7 +182,9 @@ export function ScheduleSheet({ onClose }: { onClose: () => void }) {
       onSite: !!i.onSite,
       time: i.time,
       estimateMin: i.estimateMin,
-      hasSteps: i.subtasksTotal > 0,
+      slotMin: i.slotMin,
+      // routine : la durée n'est imposée que si ses étapes ont des durées
+      hasSteps: i.subtasks.some((st) => st.estimateMin),
       day,
       createdAt: 0,
     })
@@ -242,20 +252,18 @@ export function ScheduleSheet({ onClose }: { onClose: () => void }) {
           <input
             type="time"
             value={effectiveEnd}
-            disabled={locked}
             onChange={(e) => setEnd(e.target.value)}
             aria-label="Heure de fin (facultative)"
             className={`${inputBase} w-auto disabled:opacity-50 ${badEnd ? 'border-bad' : ''}`}
           />
         </div>
         <div className="mt-2 flex flex-wrap items-center gap-1.5">
-          {!locked &&
-            QUICK.map((m) => (
+          {QUICK.map((m) => (
               <Chip key={m} active={duration === m} onClick={() => isHHMM(start) && setEnd(addMinutes(start, m))} className="px-3 py-1 text-xs">
                 {formatMin(m)}
               </Chip>
             ))}
-          {!locked && end && (
+          {end && (
             <button type="button" className="px-1 text-xs text-muted underline" onClick={() => setEnd('')}>
               Sans heure de fin
             </button>
@@ -265,7 +273,7 @@ export function ScheduleSheet({ onClose }: { onClose: () => void }) {
           {badEnd
             ? 'La fin doit être après le début.'
             : duration
-              ? `Durée : ${formatMin(duration)}${locked ? ' (somme des étapes)' : ''}`
+              ? `Durée : ${formatMin(duration)}${selected?.hasSteps && selected.estimateMin && selected.estimateMin !== duration ? ` · étapes : ${formatMin(selected.estimateMin)}` : ''}`
               : 'Sans heure de fin, la tâche n\'a pas de durée.'}
         </p>
 
@@ -351,7 +359,7 @@ export function ScheduleSheet({ onClose }: { onClose: () => void }) {
                     className="flex min-w-0 flex-1 items-center gap-3 text-left disabled:opacity-100"
                   >
                     <span className={`w-[5.5rem] shrink-0 text-xs font-semibold tabular ${late ? 'text-bad' : 'text-accent'}`}>
-                      {slotLabel(i.time!, i.estimateMin)}
+                      {slotLabel(i.time!, slotLen(i))}
                     </span>
                     <span className={`min-w-0 flex-1 break-words text-sm leading-snug ${done ? 'text-muted line-through' : late ? 'text-bad' : ''}`}>
                       {i.name}

@@ -560,13 +560,14 @@ export function ScheduleField({
   time,
   estimateMin,
   onChange,
-  durationLocked,
+  stepsMin,
 }: {
   time: string | undefined
+  /** Durée du créneau (la fin = début + durée). */
   estimateMin: number | undefined
   onChange: (time: string | undefined, estimateMin: number | undefined) => void
-  /** Durée imposée (somme des étapes) : la fin se lit, elle ne se règle pas. */
-  durationLocked?: boolean
+  /** Tâche découpée : somme des étapes, rappelée à côté de la durée du créneau. */
+  stepsMin?: number
 }) {
   const derivedEnd = slotEnd(time, estimateMin) ?? ''
   // fin en cours de saisie qui ne donne pas encore une durée valable
@@ -604,7 +605,7 @@ export function ScheduleField({
         <input
           type="time"
           value={end}
-          disabled={!time || durationLocked}
+          disabled={!time}
           onChange={(e) => setEnd(e.target.value)}
           aria-label="Heure de fin"
           className={`${inputBase} w-auto disabled:opacity-50 ${bad ? 'border-bad' : ''}`}
@@ -619,7 +620,7 @@ export function ScheduleField({
               {estimateMin ? (
                 <>
                   Durée <span className="font-semibold text-ink">{formatMin(estimateMin)}</span>
-                  {durationLocked ? ' · somme des étapes' : ''}
+                  {stepsMin && stepsMin !== estimateMin ? ` · étapes : ${formatMin(stepsMin)}` : ''}
                 </>
               ) : (
                 'Sans heure de fin : pas de durée'

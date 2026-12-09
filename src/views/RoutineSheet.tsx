@@ -32,6 +32,8 @@ interface Form {
   note: string
   endDate?: string
   time?: string
+  /** Durée du créneau quand les étapes imposent la durée. */
+  slot?: number
   optional: boolean
   onSite: boolean
   steps: RoutineStep[]
@@ -50,6 +52,7 @@ function fromRoutine(r: Routine): Form {
     note: r.note ?? '',
     endDate: r.archivedAt ? undefined : r.endDate,
     time: r.time,
+    slot: r.slotMin,
     optional: !!r.optional,
     onSite: !!r.onSite,
     steps: r.steps ?? [],
@@ -99,6 +102,7 @@ export function RoutineSheet({ routineId, onClose }: { routineId: string | 'new'
           note: form.note,
           endDate: form.endDate,
           time: form.time,
+          slotMin: stepsTotal(form.steps) !== undefined ? form.slot : undefined,
           optional: form.optional,
           onSite: form.onSite,
           steps: form.steps,
@@ -117,6 +121,7 @@ export function RoutineSheet({ routineId, onClose }: { routineId: string | 'new'
           categoryId: form.categoryId,
           note: form.note.trim() || undefined,
           time: form.time,
+          slotMin: stepsTotal(form.steps) !== undefined ? form.slot : undefined,
           optional: form.optional || undefined,
           onSite: form.onSite || undefined,
           steps: form.steps,
@@ -187,9 +192,9 @@ export function RoutineSheet({ routineId, onClose }: { routineId: string | 'new'
       <Field label="Horaire">
         <ScheduleField
           time={form.time}
-          estimateMin={stepsTotal(form.steps) ?? form.estimate}
-          durationLocked={stepsTotal(form.steps) !== undefined}
-          onChange={(time, estimate) => set(stepsTotal(form.steps) !== undefined ? { time } : { time, estimate })}
+          estimateMin={stepsTotal(form.steps) !== undefined ? (form.slot ?? stepsTotal(form.steps)) : form.estimate}
+          stepsMin={stepsTotal(form.steps)}
+          onChange={(time, minutes) => set(stepsTotal(form.steps) !== undefined ? { time, slot: minutes } : { time, estimate: minutes })}
         />
       </Field>
 

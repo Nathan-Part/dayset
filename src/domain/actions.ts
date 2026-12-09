@@ -17,7 +17,7 @@ export function parseRoutineEntryId(id: string) {
   return { routineId, scheduledDate, date }
 }
 
-type Named = { name: string; estimateMin?: number; categoryId?: string; time?: string }
+type Named = { name: string; estimateMin?: number; categoryId?: string; time?: string; slotMin?: number }
 
 function snap(src?: Named) {
   return src
@@ -26,6 +26,7 @@ function snap(src?: Named) {
         estimateMinSnapshot: src.estimateMin,
         categoryIdSnapshot: src.categoryId,
         timeSnapshot: src.time ?? null,
+        slotMinSnapshot: src.slotMin ?? null,
       }
     : {}
 }
@@ -131,6 +132,8 @@ export interface NewTask {
   categoryId?: string
   dueDate?: DayKey
   time?: string
+  /** Durée du créneau, pour une tâche créée avec des étapes. */
+  slotMin?: number
   note?: string
   onSite?: boolean
   /** Jour prévu, ou « reserve » (RG-11). */
@@ -147,6 +150,7 @@ export function addTask(d: AppDB, input: NewTask, nowMs: number): Promise<string
       estimateMin: input.estimateMin,
       dueDate: input.dueDate,
       time: input.time || undefined,
+      slotMin: input.time ? input.slotMin : undefined,
       note: input.note?.trim() || undefined,
       onSite: input.onSite || undefined,
       status: 'todo',
@@ -162,7 +166,7 @@ export function addTask(d: AppDB, input: NewTask, nowMs: number): Promise<string
 }
 
 export type TaskChanges = Partial<
-  Pick<Task, 'name' | 'categoryId' | 'estimateMin' | 'dueDate' | 'note' | 'time' | 'onSite'>
+  Pick<Task, 'name' | 'categoryId' | 'estimateMin' | 'dueDate' | 'note' | 'time' | 'onSite' | 'slotMin'>
 >
 
 export async function updateTask(d: AppDB, taskId: string, changes: TaskChanges) {
@@ -186,10 +190,9 @@ export function scheduleTask(
     const open = await d.entries.where('[taskId+status]').equals([taskId, 'todo']).first()
     if (open?.date !== input.day) await planTask(d, taskId, input.day, nowMs)
     const hasSteps = (await d.subtasks.where('taskId').equals(taskId).count()) > 0
-    await d.tasks.update(taskId, {
-      time: input.time,
-      ...(input.estimateMin !== undefined && !hasSteps ? { estimateMin: input.estimateMin ?? undefined } : {}),
-    })
+    // tâche découpée : sa durée reste la somme des étapes, « de… à… » règle seulement la durée du créneau
+    const length = input.estimateMin === undefined ? {} : hasSteps ? { slotMin: input.estimateMin ?? undefined } : { estimateMin: input.estimateMin ?? undefined, slotMin: undefined }
+    await d.tasks.update(taskId, { time: input.time, ...length })
   })
 }
 
@@ -439,6 +442,7 @@ export function moveDoneTask(d: AppDB, entryId: string, target: DayKey, nowMs: n
       estimateMinSnapshot: e.estimateMinSnapshot,
       categoryIdSnapshot: e.categoryIdSnapshot,
       timeSnapshot: e.timeSnapshot,
+      slotMinSnapshot: e.slotMinSnapshot,
     }
     if (existing) await d.entries.update(newId_, moved)
     else await d.entries.add({ id: newId_, kind: 'task', taskId: task.id, date: target, position: await nextPosition(d, target), ...moved })
@@ -905,6 +909,11 @@ export function deleteSubtask(d: AppDB, id: string, nowMs: number): Promise<void
     await d.subtasks.delete(id)
     const left = await d.subtasks.where('taskId').equals(sub.taskId).count()
     if (left > 0) await syncTaskEstimate(d, sub.taskId)
+    else {
+      // plus d'étapes : la durée du créneau redevient la durée de la tâche
+      const t = await d.tasks.get(sub.taskId)
+      if (t?.slotMin !== undefined) await d.tasks.update(t.id, { estimateMin: t.slotMin, slotMin: undefined })
+    }
   })
 }
 
@@ -1003,6 +1012,7 @@ export interface RoutineInput {
   categoryId?: string
   note?: string
   time?: string
+  slotMin?: number
   optional?: boolean
   onSite?: boolean
   steps?: RoutineStep[]
@@ -1068,6 +1078,7 @@ export function createRoutine(d: AppDB, raw: RoutineInput, nowMs: number): Promi
       categoryId: input.categoryId,
       estimateMin: input.estimateMin,
       time: input.time || undefined,
+      slotMin: input.time ? input.slotMin : undefined,
       note: input.note?.trim() || undefined,
       optional: input.optional || undefined,
       onSite: input.onSite || undefined,
@@ -1085,7 +1096,7 @@ export function createRoutine(d: AppDB, raw: RoutineInput, nowMs: number): Promi
 }
 
 export type RoutineChanges = Partial<
-  Pick<Routine, 'name' | 'categoryId' | 'estimateMin' | 'note' | 'frequency' | 'endDate' | 'time' | 'optional' | 'onSite' | 'steps'>
+  Pick<Routine, 'name' | 'categoryId' | 'estimateMin' | 'note' | 'frequency' | 'endDate' | 'time' | 'optional' | 'onSite' | 'steps' | 'slotMin'>
 >
 
 /** Une modification s'applique à partir d'aujourd'hui ; le passé ne change jamais (RG-38). */

@@ -4,6 +4,7 @@ import { AppDB } from '../db'
 import {
   addSubtask,
   addTask,
+  deleteSubtask,
   completeEntry,
   createRoutine,
   planTask,
@@ -20,6 +21,7 @@ import {
   missedSlot,
   slotEnd,
   slotLabel,
+  slotLen,
   slotState,
   sortBySchedule,
 } from './schedule'
@@ -201,7 +203,54 @@ describe('emploi du temps : placer une tâche existante', () => {
     await addSubtask(db, id, { name: 'cuisine', estimateMin: 20 })
     await addSubtask(db, id, { name: 'salon', estimateMin: 25 })
     await scheduleTask(db, id, { day: MON, time: '10:00', estimateMin: 120 }, at(MON))
-    expect((await db.tasks.get(id))!).toMatchObject({ time: '10:00', estimateMin: 45 })
+    // la durée reste la somme des étapes ; « de 10:00 à 12:00 » devient la durée du créneau
+    expect((await db.tasks.get(id))!).toMatchObject({ time: '10:00', estimateMin: 45, slotMin: 120 })
+    const [item] = await loadDayItems(db, MON, MON)
+    expect(item).toMatchObject({ estimateMin: 45, slotMin: 120 })
+    expect(slotLabel(item.time!, slotLen(item))).toBe('10:00–12:00')
+    // à 11:00 on est encore dans le créneau, à 12:30 il est dépassé
+    expect(slotState(item, at(MON, 11))).toBe('now')
+    expect(slotState(item, at(MON, 12, 30))).toBe('late')
+  })
+
+  it('tâche découpée : une fin effacée retire la durée du créneau, la somme des étapes reprend', async () => {
+    await runRollover(db, at(MON))
+    const id = await addTask(db, { name: 'Ménage', plan: MON }, at(MON))
+    await addSubtask(db, id, { name: 'cuisine', estimateMin: 20 })
+    await scheduleTask(db, id, { day: MON, time: '10:00', estimateMin: 90 }, at(MON))
+    await scheduleTask(db, id, { day: MON, time: '10:00', estimateMin: null }, at(MON))
+    const t = (await db.tasks.get(id))!
+    expect(t.slotMin).toBeUndefined()
+    expect(slotLen(t)).toBe(20)
+  })
+
+  it('supprimer la dernière étape : le créneau devient la durée de la tâche', async () => {
+    await runRollover(db, at(MON))
+    const id = await addTask(db, { name: 'Ménage', plan: MON }, at(MON))
+    await addSubtask(db, id, { name: 'cuisine', estimateMin: 20 })
+    await scheduleTask(db, id, { day: MON, time: '10:00', estimateMin: 60 }, at(MON))
+    const sub = (await db.subtasks.where('taskId').equals(id).first())!
+    await deleteSubtask(db, sub.id, at(MON))
+    const t = (await db.tasks.get(id))!
+    expect(t.estimateMin).toBe(60)
+    expect(t.slotMin).toBeUndefined()
+  })
+
+  it('routine aux étapes chronométrées : son créneau se règle à part et se fige à la clôture', async () => {
+    const rid = await createRoutine(
+      db,
+      { name: 'Matin', time: '07:00', slotMin: 60, steps: [{ id: 'a', name: 'douche', estimateMin: 15 }], frequency: { type: 'daily' }, startDate: MON },
+      at(MON),
+    )
+    await runRollover(db, at(MON))
+    const [occ] = await loadDayItems(db, MON, MON)
+    expect(occ).toMatchObject({ estimateMin: 15, slotMin: 60 })
+    await addSession(db, occ.id, { durationSec: 3600, startAt: at(MON, 7), endAt: at(MON, 8) }, 'quick')
+    await completeEntry(db, occ.id, at(MON, 8))
+    await updateRoutine(db, rid, { slotMin: 30 }, at(TUE))
+    const [done] = await loadDayItems(db, MON, TUE)
+    expect(done.slotMin).toBe(60)
+    expect(missedSlot(done)).toBeNull()
   })
 })
 

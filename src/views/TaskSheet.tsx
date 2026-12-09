@@ -255,10 +255,15 @@ export function TaskSheet({ taskId, entryId, onClose }: { taskId: string; entryI
           <Field label="Horaire">
             <ScheduleField
               time={task.time}
-              estimateMin={task.estimateMin}
-              durationLocked={detail.subtasks.length > 0}
-              onChange={(time, estimateMin) =>
-                void updateTask(db, task.id, detail.subtasks.length > 0 ? { time } : { time, estimateMin })
+              estimateMin={detail.subtasks.length > 0 ? (task.slotMin ?? task.estimateMin) : task.estimateMin}
+              stepsMin={detail.subtasks.length > 0 ? task.estimateMin : undefined}
+              onChange={(time, minutes) =>
+                // tâche découpée : sa durée reste la somme des étapes, la fin règle seulement le créneau
+                void updateTask(
+                  db,
+                  task.id,
+                  detail.subtasks.length > 0 ? { time, slotMin: minutes } : { time, estimateMin: minutes, slotMin: undefined },
+                )
               }
             />
           </Field>

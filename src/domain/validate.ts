@@ -40,7 +40,7 @@ const SCHEMA: Record<string, { label: string; required: Record<string, Check>; o
     label: 'tâche',
     required: { id: str, name: str, status: oneOf('todo', 'done', 'deleted'), needsReview: bool, isUnplanned: bool, createdAt: num },
     optional: {
-      categoryId: str, estimateMin: num, dueDate: day, time: hhmm, note: str, onSite: bool, reserveSince: day,
+      categoryId: str, estimateMin: num, dueDate: day, time: hhmm, slotMin: num, note: str, onSite: bool, reserveSince: day,
       reservePosition: num, doneDate: day, doneAt: num, deletedAt: num,
     },
   },
@@ -53,7 +53,7 @@ const SCHEMA: Record<string, { label: string; required: Record<string, Check>; o
     label: 'routine',
     required: { id: str, name: str, frequency, startDate: day, position: num, createdAt: num },
     optional: {
-      optional: bool, onSite: bool, steps: listOf(step), categoryId: str, estimateMin: num, time: hhmm, note: str,
+      optional: bool, onSite: bool, steps: listOf(step), categoryId: str, estimateMin: num, time: hhmm, slotMin: num, note: str,
       endDate: day, archivedAt: num,
     },
   },
@@ -70,7 +70,7 @@ const SCHEMA: Record<string, { label: string; required: Record<string, Check>; o
     },
     optional: {
       taskId: str, routineId: str, scheduledDate: day, movedTo: (v) => v === 'reserve' || day(v), unplanned: bool,
-      nameSnapshot: str, estimateMinSnapshot: num, categoryIdSnapshot: str, timeSnapshot: hhmm, closedAt: num, doneAt: num, stepsDone: listOf(str),
+      nameSnapshot: str, estimateMinSnapshot: num, categoryIdSnapshot: str, timeSnapshot: hhmm, slotMinSnapshot: num, closedAt: num, doneAt: num, stepsDone: listOf(str),
     },
     extra: (r) => {
       if (r.kind === 'task' && !str(r.taskId)) return 'taskId'

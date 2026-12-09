@@ -16,6 +16,8 @@ export interface DayItem {
   estimateMin?: number
   /** Heure prévue « HH:MM ». */
   time?: string
+  /** Durée du créneau, si elle diffère de estimateMin (tâche découpée). */
+  slotMin?: number
   categoryId?: string
   /** À faire sur place (pas faisable partout). */
   onSite?: boolean

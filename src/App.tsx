@@ -319,6 +319,7 @@ function Shell() {
           subtaskId={sheet.subtaskId}
           parentName={sheet.parentName}
           plannedTime={sheet.plannedTime}
+          plannedMin={sheet.plannedMin}
           onClose={close}
         />
       )}

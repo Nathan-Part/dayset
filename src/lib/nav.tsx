@@ -27,6 +27,8 @@ export type SheetState =
       subtaskId?: string
       /** Nom de la tâche ou routine dont l'étape fait partie. */
       parentName?: string
+      /** Durée du créneau prévu, si elle diffère de estimateMin. */
+      plannedMin?: number
       /** Heure prévue « HH:MM » (emploi du temps), pour proposer « à l'heure prévue ». */
       plannedTime?: string
     }

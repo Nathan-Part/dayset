@@ -20,6 +20,7 @@ export function TimeEntrySheet({
   subtaskId,
   parentName,
   plannedTime,
+  plannedMin,
   onClose,
 }: {
   entryId: string
@@ -29,6 +30,7 @@ export function TimeEntrySheet({
   subtaskId?: string
   parentName?: string
   plannedTime?: string
+  plannedMin?: number
   onClose: () => void
 }) {
   const toast = useToast()
@@ -60,14 +62,14 @@ export function TimeEntrySheet({
         <div className="mt-3 flex flex-wrap items-center gap-2 rounded-xl bg-accent-soft px-3 py-2 text-sm text-accent">
           <Icon name="clock" className="size-4 shrink-0" />
           <span className="flex-1">
-            Prévu <span className="font-semibold tabular">{slotLabel(plannedTime, estimateMin)}</span>
+            Prévu <span className="font-semibold tabular">{slotLabel(plannedTime, plannedMin ?? estimateMin)}</span>
           </span>
           <button
             type="button"
             className="font-semibold underline underline-offset-2"
             onClick={() => {
               setStart(plannedTime)
-              const plannedEnd = slotEnd(plannedTime, estimateMin)
+              const plannedEnd = slotEnd(plannedTime, plannedMin ?? estimateMin)
               if (plannedEnd) setEnd(plannedEnd)
             }}
           >

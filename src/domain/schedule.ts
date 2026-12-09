@@ -101,12 +101,17 @@ export type SlotState = 'upcoming' | 'now' | 'late'
  * « now » pendant son créneau, « upcoming » avant. Rien pour un élément fait ou sans heure.
  * Purement visuel : le bilan du jour n'en tient pas compte.
  */
+/** Durée du créneau d'un élément : celle réglée par « de… à… » sur une tâche découpée, sinon sa durée. */
+export function slotLen(item: { estimateMin?: number; slotMin?: number }): number | undefined {
+  return item.slotMin ?? item.estimateMin
+}
+
 export function slotState(
-  item: { status: string; date: DayKey; time?: string; estimateMin?: number },
+  item: { status: string; date: DayKey; time?: string; estimateMin?: number; slotMin?: number },
   nowMs: number,
 ): SlotState | undefined {
   if (item.status !== 'todo' || !isHHMM(item.time)) return undefined
-  const { startAt, endAt } = slotMs(item.date, item.time, item.estimateMin)
+  const { startAt, endAt } = slotMs(item.date, item.time, slotLen(item))
   if (nowMs > (endAt ?? startAt)) return 'late'
   if (nowMs >= startAt) return 'now'
   return 'upcoming'
@@ -122,6 +127,7 @@ export function missedSlot(item: {
   date: DayKey
   time?: string
   estimateMin?: number
+  slotMin?: number
   segments: { start: number; end?: number }[]
 }): string | null {
   if (item.status !== 'done' || !isHHMM(item.time)) return null
@@ -129,10 +135,10 @@ export function missedSlot(item: {
   if (closed.length === 0) return null
   const realStart = Math.min(...closed.map((s) => s.start))
   const realEnd = Math.max(...closed.map((s) => s.end))
-  const { startAt, endAt } = slotMs(item.date, item.time, item.estimateMin)
+  const { startAt, endAt } = slotMs(item.date, item.time, slotLen(item))
   const tol = SCHEDULE_TOLERANCE_MIN * 60_000
   const off = Math.abs(realStart - startAt) > tol || (endAt !== undefined && Math.abs(realEnd - endAt) > tol)
-  return off ? slotLabel(item.time, item.estimateMin) : null
+  return off ? slotLabel(item.time, slotLen(item)) : null
 }
 
 /** Heure proposée par défaut pour un nouveau créneau : l'heure pleine qui suit (aujourd'hui), sinon 9 h. */

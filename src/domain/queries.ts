@@ -116,6 +116,7 @@ function toItem(e: Entry, raw: Raw): DayItem {
     estimateMin: snapped ? e.estimateMinSnapshot : live?.estimateMin,
     // heure prévue figée à la clôture : changer l'heure d'une routine ne réécrit pas les jours passés
     time: snapped && e.timeSnapshot !== undefined ? (e.timeSnapshot ?? undefined) : live?.time,
+    slotMin: snapped && e.slotMinSnapshot !== undefined ? (e.slotMinSnapshot ?? undefined) : live?.slotMin,
     onSite: !!live?.onSite,
     categoryId: snapped ? e.categoryIdSnapshot : live?.categoryId,
     unplanned: !!e.unplanned,

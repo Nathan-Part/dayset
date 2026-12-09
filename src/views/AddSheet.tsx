@@ -39,6 +39,7 @@ export function AddSheet({ plan: initialPlan, onClose }: { plan?: DayKey | 'rese
   const [interval, setIntervalDays] = useState(2)
   const [endDate, setEndDate] = useState<DayKey | undefined>()
   const [time, setTime] = useState<string | undefined>()
+  const [slot, setSlot] = useState<number | undefined>()
   const [onSite, setOnSite] = useState(false)
   const [steps, setSteps] = useState<RoutineStep[]>([])
   const suggestion = useLiveQuery(() => suggestEstimate(db, name), [name])
@@ -50,6 +51,8 @@ export function AddSheet({ plan: initialPlan, onClose }: { plan?: DayKey | 'rese
   const day: DayKey =
     effectivePlan === 'yesterday' ? yesterday : effectivePlan === 'today' ? today : effectivePlan === 'tomorrow' ? tomorrow : date
   const stepsSum = stepsTotal(steps)
+  // durée imposée par les étapes : « de… à… » règle seulement la durée du créneau
+  const slotted = repeating ? stepsSum !== undefined : steps.length > 0
   const valid =
     name.trim().length > 0 &&
     (repeat !== 'weekdays' || weekdays.length > 0) &&
@@ -76,6 +79,7 @@ export function AddSheet({ plan: initialPlan, onClose }: { plan?: DayKey | 'rese
             categoryId,
             note,
             time,
+            slotMin: slotted ? slot : undefined,
             onSite,
             steps,
             startDate: plan === 'reserve' ? today : day,
@@ -93,6 +97,7 @@ export function AddSheet({ plan: initialPlan, onClose }: { plan?: DayKey | 'rese
             categoryId,
             note,
             time,
+            slotMin: slotted ? slot : undefined,
             onSite,
             dueDate: dueDate || undefined,
             plan: plan === 'reserve' ? 'reserve' : day,
@@ -230,11 +235,12 @@ export function AddSheet({ plan: initialPlan, onClose }: { plan?: DayKey | 'rese
         <Field label="Horaire">
           <ScheduleField
             time={time}
-            estimateMin={stepsSum ?? estimate}
-            durationLocked={stepsSum !== undefined}
-            onChange={(t, e) => {
+            estimateMin={slotted ? (slot ?? stepsSum) : estimate}
+            stepsMin={slotted ? stepsSum : undefined}
+            onChange={(t, m) => {
               setTime(t)
-              if (stepsSum === undefined) setEstimate(e)
+              if (slotted) setSlot(m)
+              else setEstimate(m)
             }}
           />
         </Field>

@@ -15,6 +15,15 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '2.8',
+    date: '2026-12-09',
+    title: 'Correction : l\'heure de fin des tâches avec étapes',
+    changes: [
+      'Sur une tâche ou une routine découpée en étapes, le champ « à » marche maintenant : « de 10 h à 12 h » réserve bien deux heures.',
+      'La durée de la tâche reste la somme de ses étapes ; l\'horaire choisi sert au planning, à la couleur rouge en cas de retard et au rappel de l\'horaire prévu dans le bilan.',
+    ],
+  },
+  {
     version: '2.7',
     date: '2026-12-09',
     title: 'Planning : toutes les tâches du jour et les routines',
