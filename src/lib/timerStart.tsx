@@ -2,6 +2,7 @@ import { type ReactNode, createContext, useCallback, useContext, useState } from
 import { Icon, btnGhost, btnPrimary, btnSoft } from '../components/ui'
 import { db } from '../db'
 import { startTimer } from '../domain/actions'
+import { onTimerStarted } from '../domain/flow'
 import { loadItem } from '../domain/queries'
 
 export interface StartOptions {
@@ -35,6 +36,7 @@ export function TimerStartProvider({ children }: { children: ReactNode }) {
     const others = running.filter((s) => s.entryId !== entryId)
     if (others.length === 0) {
       await startTimer(db, entryId, Date.now(), opts.subtaskId)
+      await onTimerStarted(db, entryId, Date.now())
       opts.onStarted?.()
       return
     }
@@ -52,6 +54,7 @@ export function TimerStartProvider({ children }: { children: ReactNode }) {
     if (!ask) return
     setAsk(null)
     await startTimer(db, ask.entryId, Date.now(), ask.subtaskId, { alongside })
+    await onTimerStarted(db, ask.entryId, Date.now())
     ask.onStarted?.()
   }
 

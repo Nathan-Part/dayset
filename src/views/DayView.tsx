@@ -9,6 +9,7 @@ import {
 } from '@dnd-kit/core'
 import { SortableContext, arrayMove, useSortable, verticalListSortingStrategy } from '@dnd-kit/sortable'
 import { useEffect, useMemo, useState } from 'react'
+import { NowBanner, useNowFlow } from '../components/Flow'
 import { ItemRow, type RowMode } from '../components/ItemRow'
 import { WeekStrip } from '../components/WeekStrip'
 import { Icon } from '../components/ui'
@@ -16,10 +17,11 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { db, getMeta, setMeta } from '../db'
 import { reorderDay } from '../domain/actions'
 import { addDays, naturalDayOf, setSleep, weekdayIndex } from '../domain/dates'
+import { FLOW, type LaterNote, pickEntry, tidyOrder } from '../domain/flow'
 import { isHHMM, sortBySchedule } from '../domain/schedule'
 import { type DayItem, computeDayStats } from '../domain/stats'
 import { dayLabel, dayTitle, formatMin, formatSec, plural } from '../lib/format'
-import { useCapacity, useCategories, useDayItems, useNow, useReserve, useRunningSessions } from '../lib/hooks'
+import { useCapacity, useCategories, useDayItems, useMeta, useNow, useReserve, useRunningSessions } from '../lib/hooks'
 import { useItemActions } from '../lib/itemActions'
 import { useNav } from '../lib/nav'
 import { useToast } from '../lib/toast'
@@ -323,6 +325,9 @@ export function DayView() {
   const actions = useItemActions()
   const [order, setOrder] = useState<string[] | null>(null)
   const [showOther, setShowOther] = useState(false)
+  const [picking, setPicking] = useState(false)
+  const toast = useToast()
+  const later = useMeta<LaterNote[]>(FLOW.later, [])
 
   const mode: RowMode = selectedDay === today ? 'today' : selectedDay > today ? 'future' : 'past'
 
@@ -363,6 +368,29 @@ export function DayView() {
     void reorderDay(db, selectedDay, next)
   }
 
+  // bandeau « Maintenant » : la tâche proposée, et les mentions bloquée / en attente / coupée
+  const nowFlow = useNowFlow(mode === 'today' ? groups.open : [], now)
+  useEffect(() => {
+    if (mode !== 'today') setPicking(false)
+  }, [mode])
+
+  /** « Ranger » : les routines d'abord, puis les tâches de la plus courte à la plus longue. */
+  async function tidy() {
+    const before = groups.free.map((i) => i.id)
+    const next = tidyOrder(groups.free)
+    if (next.join() === before.join()) {
+      toast({ text: 'Déjà rangée : routines, puis petites tâches, puis grandes.', duration: 2500 })
+      return
+    }
+    setOrder(next)
+    await reorderDay(db, selectedDay, next)
+    toast({
+      text: 'Rangée : routines, puis petites tâches, puis grandes.',
+      actionLabel: 'Annuler',
+      onAction: () => void reorderDay(db, selectedDay, before),
+    })
+  }
+
   const tomorrow = addDays(today, 1)
   const swipeFor = (item: DayItem): RowProps['swipeActions'] => {
     const del = { label: 'Supprimer', tone: 'bad' as const, onClick: () => void actions.remove(item), full: true }
@@ -384,9 +412,16 @@ export function DayView() {
     now,
     categories,
     onToggle: actions.toggle,
-    onOpen: actions.open,
+    // « Changer » : le prochain toucher sur une tâche à faire la met dans le bandeau
+    onOpen: (item: DayItem) => {
+      if (picking && item.status === 'todo') {
+        setPicking(false)
+        void pickEntry(db, today, item.id)
+      } else actions.open(item)
+    },
     onTimer: actions.timer,
   }
+  const tool = 'flex items-center gap-1.5 rounded-full border border-line bg-surface px-3 py-1.5 text-xs font-semibold text-ink active:scale-95'
 
   const title = dayTitle(selectedDay)
   const loaded = items !== undefined
@@ -458,6 +493,33 @@ export function DayView() {
       {mode === 'today' && <ExportReminder />}
       {loaded && items.length > 0 && <KeyFigures items={items} mode={mode} now={now} day={selectedDay} />}
 
+      {loaded && mode === 'today' && (
+        <NowBanner open={groups.open} flow={nowFlow.flow} choice={nowFlow.choice} picking={picking} setPicking={setPicking} />
+      )}
+
+      {loaded && mode !== 'past' && (groups.open.length > 0 || later.length > 0) && (
+        <div className="mt-3 flex flex-wrap gap-2">
+          {groups.free.length > 1 && (
+            <button type="button" className={tool} onClick={() => void tidy()}>
+              <Icon name="sort" className="size-3.5" />
+              Ranger
+            </button>
+          )}
+          {mode === 'today' && groups.open.length > 0 && (
+            <button type="button" className={tool} onClick={() => setSheet({ type: 'replan' })}>
+              <Icon name="undo" className="size-3.5" />
+              On repart d'ici
+            </button>
+          )}
+          {mode === 'today' && (
+            <button type="button" className={tool} onClick={() => setSheet({ type: 'later' })}>
+              <Icon name="pencil" className="size-3.5" />
+              Plus tard{later.length ? ` · ${later.length}` : ''}
+            </button>
+          )}
+        </div>
+      )}
+
       <div className="mt-4 space-y-2" role="list">
         {loaded && mode === 'past' &&
           groups.all.map((item) => <ItemRow key={item.id} item={item} {...rowProps} swipeActions={swipeFor(item)} />)}
@@ -465,12 +527,12 @@ export function DayView() {
         {loaded && mode !== 'past' && (
           <>
             {groups.timed.map((item) => (
-              <ItemRow key={item.id} item={item} {...rowProps} swipeActions={swipeFor(item)} rootProps={{ role: 'listitem' }} />
+              <ItemRow key={item.id} item={item} {...rowProps} flag={nowFlow.flagOf(item)} swipeActions={swipeFor(item)} rootProps={{ role: 'listitem' }} />
             ))}
             <DndContext sensors={sensors} collisionDetection={closestCenter} onDragEnd={onDragEnd}>
               <SortableContext items={groups.free.map((i) => i.id)} strategy={verticalListSortingStrategy}>
                 {groups.free.map((item) => (
-                  <SortableRow key={item.id} item={item} {...rowProps} swipeActions={swipeFor(item)} />
+                  <SortableRow key={item.id} item={item} {...rowProps} flag={nowFlow.flagOf(item)} swipeActions={swipeFor(item)} />
                 ))}
               </SortableContext>
             </DndContext>

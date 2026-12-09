@@ -1,6 +1,7 @@
 import { useLiveQuery } from 'dexie-react-hooks'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRegisterSW } from 'virtual:pwa-register/react'
+import { FlowWatcher, MorningScreen } from './components/Flow'
 import { ForgottenTimer } from './components/ForgottenTimer'
 import { backfillStepTimes, cleanupReopenedTimes } from './domain/actions'
 import { CatchUpSheet } from './views/CatchUpSheet'
@@ -29,6 +30,8 @@ import { VersionsSheet } from './views/VersionsSheet'
 import { GapSheet } from './views/GapSheet'
 import { HourlySheet } from './views/HourlySheet'
 import { ScheduleSheet } from './views/ScheduleSheet'
+import { LaterSheet } from './views/LaterSheet'
+import { ReplanSheet } from './views/ReplanSheet'
 import { TaskSheet } from './views/TaskSheet'
 import { TimeEntrySheet } from './views/TimeEntrySheet'
 import { Welcome } from './views/Welcome'
@@ -308,6 +311,8 @@ function Shell() {
       )}
       {sheet?.type === 'hourly' && <HourlySheet key={sheet.day} day={sheet.day} onClose={close} />}
       {sheet?.type === 'schedule' && <ScheduleSheet onClose={close} />}
+      {sheet?.type === 'later' && <LaterSheet onClose={close} />}
+      {sheet?.type === 'replan' && <ReplanSheet onClose={close} />}
       {sheet?.type === 'catchUp' && <CatchUpSheet key={sheet.entryId} entryId={sheet.entryId} onClose={close} />}
       {sheet?.type === 'timeEntry' && (
         <TimeEntrySheet
@@ -331,6 +336,8 @@ function Shell() {
         />
       )}
       {focusEntryId && <FocusScreen entryId={focusEntryId} onClose={() => setFocus(null)} />}
+      <MorningScreen />
+      <FlowWatcher />
     </NavContext.Provider>
   )
 }

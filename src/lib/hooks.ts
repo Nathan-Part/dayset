@@ -60,6 +60,12 @@ export function useCategories() {
   }, [all])
 }
 
+/** Un réglage suivi en direct (valeur par défaut tant qu'il n'existe pas). */
+export function useMeta<T>(key: string, fallback: T): T {
+  const v = useLiveQuery(() => getMeta<T | undefined>(db, key, undefined), [key])
+  return v === undefined || v === null ? fallback : v
+}
+
 /** Chronos en cours (plusieurs tâches peuvent tourner en même temps), du plus ancien au plus récent. */
 export function useRunningSessions() {
   return useLiveQuery(

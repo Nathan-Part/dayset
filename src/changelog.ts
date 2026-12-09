@@ -15,6 +15,17 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '2.8',
+    date: '2026-12-09',
+    title: 'Ne plus perdre son temps : compte à rebours, « Maintenant », « Plus tard »',
+    changes: [
+      'Le chrono devient un compte à rebours : à zéro, ça sonne et tu choisis « Fini », « Encore 10 min » (une seule fois) ou « Je reporte le reste ». Une tâche s\'ajoute avec une durée en un appui, ou « Je ne sais pas » : elle part alors pour 15 min.',
+      'En haut de la journée, le bandeau « Maintenant » propose la tâche à faire, avec « Démarrer », « Bloqué » et « Changer » ; « Ranger » met les routines d\'abord, puis les petites tâches, puis les grandes, et « On repart d\'ici » montre ce qui rentre encore avant ton heure de fin.',
+      'Pendant un chrono : écrire en une ligne ce que tu fais exactement, « Plus tard » pour noter une idée ou une question sans quitter la tâche (à ranger ensuite en tâche, question à poser ou poubelle), « Détour 5 min », « En attente » avec un rappel, et « Je suis coupé » qui garde la tâche en haut.',
+      'À la première ouverture de la journée, un écran rappelle « Tu n\'as pas le temps » avec ce qui t\'attend ; la sonnerie se coupe dans les Réglages.',
+    ],
+  },
+  {
     version: '2.7',
     date: '2026-12-09',
     title: 'Planning : toutes les tâches du jour et les routines',

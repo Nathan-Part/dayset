@@ -1,14 +1,32 @@
 import { useLiveQuery } from 'dexie-react-hooks'
+import { useState } from 'react'
 import { db, getMeta, setMeta } from '../db'
 import { pauseTimer } from '../domain/actions'
+import {
+  type CountdownMap,
+  DETOUR_MIN,
+  type Detour,
+  FLOW,
+  type Intents,
+  type LaterNote,
+  SLICE_UNKNOWN_MIN,
+  addLater,
+  countedOf,
+  detourLeftSec,
+  markCut,
+  setIntent,
+  setWaiting,
+  targetSec,
+} from '../domain/flow'
 import { loadItem } from '../domain/queries'
 import { type DayItem, currentStep, liveSpentSec, liveStepSec } from '../domain/stats'
 import { formatClock, formatMin } from '../lib/format'
-import { useNow, useRunningItems } from '../lib/hooks'
+import { useMeta, useNow, useRunningItems } from '../lib/hooks'
 import { useItemActions } from '../lib/itemActions'
 import { useNav } from '../lib/nav'
 import { useStartTimer } from '../lib/timerStart'
-import { Icon, btnGhost, btnPrimary } from './ui'
+import { useToast } from '../lib/toast'
+import { Chip, Icon, type IconName, Sheet, btnGhost, btnPrimary, inputClass } from './ui'
 
 const LONG_SEC = 3600
 const SNOOZE_KEY = 'longTaskSnooze'
@@ -83,6 +101,12 @@ function MiniRow({ item, now, together }: { item: DayItem; now: number; together
   const step = item.runningSubtaskId ? item.subtasks.find((x) => x.id === item.runningSubtaskId) : undefined
   const spent = step ? liveStepSec(item, step.id, now) : liveSpentSec(item, now)
   const est = step ? step.estimateMin : item.estimateMin
+  // compte à rebours : le temps qu'il reste, pas le temps passé
+  const countdowns = useMeta<CountdownMap>(FLOW.countdown, {})
+  const intents = useMeta<Intents>(FLOW.intent, {})
+  const target = targetSec(countdowns[countedOf(item, now).key], est)
+  const left = target !== undefined ? target - spent : undefined
+  const intent = step ? undefined : intents[item.id]
   return (
     <div className="pointer-events-auto flex w-full items-center gap-3 rounded-2xl bg-accent px-3 py-2 text-on-accent shadow-lg">
       <button type="button" className="min-w-0 flex-1 text-left" onClick={() => setFocus(item.id)}>
@@ -93,12 +117,14 @@ function MiniRow({ item, now, together }: { item: DayItem; now: number; together
           </div>
         ) : (
           <div className="truncate text-xs opacity-80">
-            {step ? `Étape de « ${item.name} »` : together ? 'En même temps' : 'Chrono en cours'}
-            {est ? ` · estimé ${formatMin(est)}` : ''}
+            {intent ? intent : step ? `Étape de « ${item.name} »` : together ? 'En même temps' : left !== undefined ? 'Temps restant' : 'Chrono en cours'}
+            {est ? ` · prévu ${formatMin(est)}` : ''}
           </div>
         )}
       </button>
-      <span className="text-lg font-semibold tabular">{formatClock(spent)}</span>
+      <span className="text-lg font-semibold tabular">
+        {left === undefined ? formatClock(spent) : left >= 0 ? formatClock(left) : `+${formatClock(-left)}`}
+      </span>
       <button
         type="button"
         aria-label={`Mettre en pause ${item.name}`}
@@ -126,6 +152,14 @@ export function FocusScreen({ entryId, onClose }: { entryId: string; onClose: ()
   const alert = useLongTaskAlert(item ?? undefined, now)
   // les autres tâches chronométrées en même temps
   const others = (useRunningItems() ?? []).filter((r) => r.item.id !== entryId)
+  const { today, setSheet } = useNav()
+  const toast = useToast()
+  const countdowns = useMeta<CountdownMap>(FLOW.countdown, {})
+  const intents = useMeta<Intents>(FLOW.intent, {})
+  const detour = useMeta<Detour | null>(FLOW.detour, null)
+  const later = useMeta<LaterNote[]>(FLOW.later, [])
+  const [panel, setPanel] = useState<'later' | 'wait' | null>(null)
+  const [laterText, setLaterText] = useState('')
 
   if (!item) return null
   const subtasks = item.subtasks
@@ -135,9 +169,13 @@ export function FocusScreen({ entryId, onClose }: { entryId: string; onClose: ()
   const totalSpent = liveSpentSec(item, now)
   const spent = currentSub ? liveStepSec(item, currentSub.id, now) : totalSpent
   const estMin = currentSub ? currentSub.estimateMin : item.estimateMin
-  const est = estMin ? estMin * 60 : undefined
+  // compte à rebours : la durée prévue, ou la tranche accordée (15 min sans durée, 10 min de rallonge)
+  const est = targetSec(countdowns[countedOf(item, now).key], estMin)
   const over = est !== undefined && spent > est
   const ratio = est ? Math.min(1, spent / est) : 0
+  const extended = !!estMin && est !== undefined && est > estMin * 60
+  const onDetour = !!detour && detour.entryId === item.id && running
+  const pendingNotes = later.filter((n) => n.kind === 'note').length
 
   return (
     <div role="dialog" aria-modal="true" aria-label="Chrono" className="anim-fade fixed inset-0 z-50 flex flex-col bg-bg px-6 pb-[max(1.5rem,env(safe-area-inset-bottom))] pt-[max(1rem,env(safe-area-inset-top))]">
@@ -167,15 +205,28 @@ export function FocusScreen({ entryId, onClose }: { entryId: string; onClose: ()
           <>
             <div className="max-w-xs text-xl font-semibold">{item.name}</div>
             {item.kind === 'routine' && <div className="mt-1 text-sm text-muted">routine</div>}
+            {/* le plan, en une ligne : il reste sous les yeux tant que le chrono tourne */}
+            <input
+              key={intents[item.id] ?? ''}
+              defaultValue={intents[item.id] ?? ''}
+              onBlur={(e) => void setIntent(db, item.id, e.target.value)}
+              onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+              enterKeyHint="done"
+              aria-label="Ce que je fais exactement"
+              placeholder={estMin ? 'Je fais quoi exactement ? (facultatif)' : 'Quelle est la première étape ?'}
+              className="mt-3 w-full max-w-xs rounded-xl border border-dashed border-line bg-transparent px-3 py-2 text-center text-sm text-accent outline-none placeholder:text-muted focus:border-accent"
+            />
           </>
         )}
-        <div className="mt-8 text-7xl font-light tabular tracking-tight">{formatClock(spent)}</div>
+        <div className={`mt-8 text-7xl font-light tabular tracking-tight ${over ? 'text-bad' : ''}`}>
+          {est === undefined ? formatClock(spent) : over ? `+${formatClock(spent - est)}` : formatClock(est - spent)}
+        </div>
         {est !== undefined ? (
           <>
             <div className={`mt-3 text-sm ${over ? 'font-semibold text-bad' : 'text-muted'}`}>
-              {over
-                ? `Dépassement : + ${formatMin(Math.max(1, Math.round((spent - est) / 60)))}`
-                : `Estimé ${formatMin(estMin!)} · reste ${formatClock(est - spent)}`}
+              {over ? 'Temps écoulé' : 'Temps restant'} · passé {formatClock(spent)}
+              {estMin ? ` · prévu ${formatMin(estMin)}` : ` · tranche de ${SLICE_UNKNOWN_MIN} min`}
+              {extended ? ' · prolongé' : ''}
             </div>
             <div className="mt-4 h-2 w-64 overflow-hidden rounded-full bg-line">
               <div
@@ -185,7 +236,18 @@ export function FocusScreen({ entryId, onClose }: { entryId: string; onClose: ()
             </div>
           </>
         ) : (
-          <div className="mt-3 text-sm text-warn">{currentSub ? "Pas de durée estimée pour cette étape" : 'Pas de durée estimée'}</div>
+          <div className="mt-3 text-sm text-warn">
+            {currentSub ? 'Pas de durée pour cette étape' : 'Pas de durée'} : le chrono partira pour {SLICE_UNKNOWN_MIN} min
+          </div>
+        )}
+        {onDetour && detour && (
+          <div className="mt-5 flex w-full max-w-xs items-center gap-3 rounded-2xl bg-warn-soft px-4 py-3 text-left text-warn">
+            <Icon name="detour" className="size-5 shrink-0" />
+            <span className="flex-1 text-sm font-semibold tabular">Détour · reste {formatClock(Math.max(0, detourLeftSec(detour, now)))}</span>
+            <button type="button" className="rounded-xl bg-surface px-3 py-1.5 text-sm font-semibold text-ink" onClick={() => void setMeta(db, FLOW.detour, null)}>
+              Je reviens
+            </button>
+          </div>
         )}
         {alert.show && <LongTaskAlert item={item} total={alert.total} />}
         {(subtasks.length > 0 || !!item.otherDaysSec) && (
@@ -262,6 +324,85 @@ export function FocusScreen({ entryId, onClose }: { entryId: string; onClose: ()
         )}
       </div>
 
+      <div className="mx-auto mb-3 grid w-full max-w-sm grid-cols-4 gap-2">
+        <Tool icon="pencil" label={pendingNotes ? `Plus tard · ${pendingNotes}` : 'Plus tard'} onClick={() => setPanel('later')} />
+        <Tool
+          icon="detour"
+          label={`Détour ${DETOUR_MIN} min`}
+          disabled={!running || onDetour}
+          onClick={() => void setMeta(db, FLOW.detour, { entryId: item.id, startAt: Date.now() } satisfies Detour)}
+        />
+        <Tool icon="hourglass" label="En attente" disabled={item.status !== 'todo'} onClick={() => setPanel('wait')} />
+        <Tool
+          icon="hand"
+          label="Je suis coupé"
+          disabled={!running}
+          onClick={async () => {
+            // le chrono s'arrête, et la tâche reste en tête de liste jusqu'à sa reprise
+            await pauseTimer(db, Date.now(), item.id)
+            await markCut(db, today, item.id)
+            toast({ text: 'Tâche gardée en haut : reprends-la dès que tu peux.', duration: 3500 })
+            onClose()
+          }}
+        />
+      </div>
+
+      {panel === 'later' && (
+        <Sheet title="Plus tard" onClose={() => setPanel(null)}>
+          <p className="mt-1 text-sm text-muted">Une ligne, juste assez pour comprendre. Tu rangeras ça après la tâche.</p>
+          <form
+            className="mt-3 flex gap-2"
+            onSubmit={async (e) => {
+              e.preventDefault()
+              if (!laterText.trim()) return
+              await addLater(db, laterText, item.name, Date.now())
+              setLaterText('')
+              setPanel(null)
+              toast({ text: 'Noté. Retour à ta tâche.', duration: 2000 })
+            }}
+          >
+            <input
+              autoFocus
+              value={laterText}
+              onChange={(e) => setLaterText(e.target.value)}
+              placeholder="Une idée, une question, une envie…"
+              enterKeyHint="done"
+              className={inputClass}
+            />
+            <button type="submit" className={btnPrimary} disabled={!laterText.trim()}>
+              Noter
+            </button>
+          </form>
+        </Sheet>
+      )}
+
+      {panel === 'wait' && (
+        <Sheet title="En attente" onClose={() => setPanel(null)}>
+          <p className="mt-1 text-sm text-muted">
+            Machine lancée, message envoyé, résultat attendu : le chrono se met en pause et tu passes à autre chose. Au rappel, la tâche
+            revient en haut.
+          </p>
+          <div className="mt-4 text-xs font-semibold uppercase tracking-wide text-muted">Me le rappeler dans</div>
+          <div className="mt-2 flex flex-wrap gap-1.5">
+            {[10, 20, 40, 60, 120].map((m) => (
+              <Chip
+                key={m}
+                onClick={async () => {
+                  const t = Date.now()
+                  await pauseTimer(db, t, item.id)
+                  await setWaiting(db, item.id, t + m * 60_000)
+                  toast({ text: `En attente : rappel dans ${formatMin(m)}.`, duration: 3000 })
+                  setPanel(null)
+                  onClose()
+                }}
+              >
+                {formatMin(m)}
+              </Chip>
+            ))}
+          </div>
+        </Sheet>
+      )}
+
       <div className="mx-auto flex w-full max-w-sm gap-3">
         <button
           type="button"
@@ -283,6 +424,8 @@ export function FocusScreen({ entryId, onClose }: { entryId: string; onClose: ()
             }
             await complete(item)
             onClose()
+            // tâche chronométrée finie : c'est le moment de ranger ce qui a été noté pour plus tard
+            if (pendingNotes > 0 && item.hasSessions) setSheet({ type: 'later' })
           }}
         >
           <Icon name="check" className="size-5" strokeWidth={3} />
@@ -290,5 +433,19 @@ export function FocusScreen({ entryId, onClose }: { entryId: string; onClose: ()
         </button>
       </div>
     </div>
+  )
+}
+
+function Tool({ icon, label, onClick, disabled }: { icon: IconName; label: string; onClick: () => void; disabled?: boolean }) {
+  return (
+    <button
+      type="button"
+      onClick={onClick}
+      disabled={disabled}
+      className="flex flex-col items-center gap-1 rounded-2xl border border-line bg-surface px-1 py-2.5 text-[11px] font-medium leading-tight text-ink transition active:scale-95 disabled:opacity-40"
+    >
+      <Icon name={icon} className="size-5 text-accent" />
+      {label}
+    </button>
   )
 }

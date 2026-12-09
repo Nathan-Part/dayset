@@ -17,6 +17,8 @@ export type SheetState =
   | { type: 'catchUp'; entryId: string }
   | { type: 'hourly'; day: DayKey }
   | { type: 'schedule' }
+  | { type: 'later' }
+  | { type: 'replan' }
   | {
       type: 'timeEntry'
       entryId: string

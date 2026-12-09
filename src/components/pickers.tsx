@@ -31,6 +31,8 @@ import { useStartTimer } from '../lib/timerStart'
 import { CategoryDot, Chip, Icon, btnGhost, btnPrimary, btnSoft, inputBase } from './ui'
 
 const PRESETS = [15, 30, 45, 60, 90, 120]
+/** Choix en un appui à l'ajout d'une tâche : une limite que l'on se fixe, pas un calcul. */
+const QUICK = [5, 15, 30, 60]
 
 /** Saisie d'une durée en heures et minutes ; la valeur est en minutes. */
 export function DurationInput({
@@ -84,31 +86,56 @@ export function DurationInput({
 export function EstimateChips({
   value,
   onChange,
+  unknown,
+  onUnknown,
 }: {
   value: number | undefined
   onChange: (v: number | undefined) => void
+  /** Avec `onUnknown` : durées rapides et pastille « Je ne sais pas » (cochée si `unknown`). */
+  unknown?: boolean
+  onUnknown?: (u: boolean) => void
 }) {
-  const isCustom = value !== undefined && !PRESETS.includes(value)
+  const presets = onUnknown ? QUICK : PRESETS
+  const isCustom = value !== undefined && !presets.includes(value)
   const [customOpen, setCustomOpen] = useState(isCustom)
   const showCustom = customOpen || isCustom
   return (
     <div>
       <div className="flex flex-wrap gap-1.5">
-        {PRESETS.map((m) => (
+        {presets.map((m) => (
           <Chip
             key={m}
             active={value === m}
             onClick={() => {
               onChange(value === m ? undefined : m)
+              onUnknown?.(false)
               setCustomOpen(false)
             }}
           >
             {formatMin(m)}
           </Chip>
         ))}
-        <Chip active={showCustom} onClick={() => setCustomOpen((o) => !o)}>
+        <Chip
+          active={showCustom}
+          onClick={() => {
+            setCustomOpen((o) => !o)
+            onUnknown?.(false)
+          }}
+        >
           Autre
         </Chip>
+        {onUnknown && (
+          <Chip
+            active={!!unknown && value === undefined}
+            onClick={() => {
+              onChange(undefined)
+              setCustomOpen(false)
+              onUnknown(!unknown)
+            }}
+          >
+            Je ne sais pas
+          </Chip>
+        )}
       </div>
       {showCustom && (
         <div className="mt-2">

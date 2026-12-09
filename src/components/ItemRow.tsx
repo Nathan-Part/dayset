@@ -30,6 +30,8 @@ interface Props {
   dragging?: boolean
   /** Actions révélées en glissant la ligne vers la gauche. */
   swipeActions?: SwipeAction[]
+  /** Mention en plus sur la ligne : bloquée, en attente, coupée. */
+  flag?: string
 }
 
 
@@ -60,6 +62,7 @@ export function ItemRow({
   rootProps,
   dragging,
   swipeActions,
+  flag,
 }: Props) {
   const { highlight } = useNav()
   const lit = !!highlight && (highlight === item.taskId || highlight === item.routineId)
@@ -110,10 +113,17 @@ export function ItemRow({
     } else {
       meta.push(
         <span key="n" className="text-warn">
-          {spent > 0 ? `${formatSec(spent)} · ` : ''}sans durée
+          {spent > 0 ? `${formatSec(spent)} · ` : ''}durée ?
         </span>,
       )
     }
+  }
+  if (flag && isOpen) {
+    meta.push(
+      <span key="flag" className="rounded-full bg-warn-soft px-1.5 py-0.5 font-semibold text-warn">
+        {flag}
+      </span>,
+    )
   }
   if (item.otherDaysSec && (isDone || isOpen)) {
     meta.push(<span key="tot">{formatSec(spent + item.otherDaysSec)} au total</span>)

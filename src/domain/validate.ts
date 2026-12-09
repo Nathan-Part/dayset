@@ -26,6 +26,10 @@ const frequency: Check = (v) => {
 
 const step: Check = (v) => !!v && typeof v === 'object' && str((v as Row).id) && str((v as Row).name) && optional(num)((v as Row).estimateMin)
 
+const isRow = (v: unknown): v is Row => !!v && typeof v === 'object' && !Array.isArray(v)
+/** Dictionnaire dont chaque valeur est du bon type. */
+const mapOf = (item: (v: unknown) => boolean): Check => (v) => isRow(v) && Object.values(v).every(item)
+
 /** Champ facultatif : absent (ou null), sinon du bon type. */
 const optional = (check: Check): Check => (v) => v === undefined || v === null || check(v)
 
@@ -99,6 +103,27 @@ const SCHEMA: Record<string, { label: string; required: Record<string, Check>; o
           return optional(num)(v) ? null : 'lastExport'
         case 'sleep':
           return v === null || (!!v && typeof v === 'object' && day((v as Row).day) && num((v as Row).at)) ? null : 'sleep'
+        // « ne pas perdre son temps » : compte à rebours, bandeau, attente, détour, notes
+        case 'countdown':
+          return mapOf((c) => isRow(c) && num(c.until) && optional(bool)(c.extraUsed))(v) ? null : 'compte à rebours'
+        case 'intent':
+          return mapOf(str)(v) ? null : 'intention'
+        case 'waiting':
+          return mapOf((w) => isRow(w) && num(w.until))(v) ? null : 'attente'
+        case 'later':
+          return listOf((n) => isRow(n) && str(n.id) && str(n.text) && num(n.at) && oneOf('note', 'question')(n.kind) && optional(str)(n.from))(v)
+            ? null
+            : 'notes pour plus tard'
+        case 'nowFlow':
+          return v === null || (isRow(v) && day(v.day) && listOf(str)(v.blocked) && optional(str)(v.pick) && optional(str)(v.cut)) ? null : 'tâche du moment'
+        case 'detour':
+          return v === null || (isRow(v) && str(v.entryId) && num(v.startAt)) ? null : 'détour'
+        case 'morningSeen':
+          return optional(day)(v) ? null : 'début de journée'
+        case 'dayEnd':
+          return optional(hhmm)(v) ? null : 'heure de fin'
+        case 'sound':
+          return optional(bool)(v) ? null : 'sonnerie'
         default:
           return null
       }

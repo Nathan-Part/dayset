@@ -2,6 +2,8 @@ import { useState } from 'react'
 import { CapacityEditor } from '../components/CapacityEditor'
 import { btnGhost, btnPrimary } from '../components/ui'
 import { DEFAULT_CAPACITY, META, db, newId, setMeta } from '../db'
+import { todayOf } from '../domain/dates'
+import { FLOW } from '../domain/flow'
 
 const SEED = [
   { name: 'Études', color: '#6366f1' },
@@ -22,6 +24,8 @@ export function Welcome({ onDone }: { onDone: () => void }) {
         await db.categories.bulkAdd(SEED.map((c, i) => ({ id: newId(), name: c.name, color: c.color, position: i + 1 })))
       }
       await setMeta(db, META.onboarded, true)
+      // premier lancement : pas d'écran de début de journée par-dessus l'accueil
+      await setMeta(db, FLOW.morning, todayOf(Date.now()))
     })
     onDone()
   }

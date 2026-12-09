@@ -8,9 +8,11 @@ import { archiveCategory, saveCategory } from '../domain/actions'
 import { exportData } from '../domain/backup'
 import { copiesDb, copyData, importFileKeepingCopy, listCopies, restoreCopy } from '../domain/copies'
 import { dayKeyOf } from '../domain/dates'
+import { FLOW } from '../domain/flow'
+import { playAlarm } from '../lib/sound'
 import { dayLabel, dayShort, timeOfDay } from '../lib/format'
 import { saveTextFile } from '../lib/files'
-import { useCategories } from '../lib/hooks'
+import { useCategories, useMeta } from '../lib/hooks'
 import { useNav } from '../lib/nav'
 import { useToast } from '../lib/toast'
 
@@ -22,6 +24,7 @@ export function SettingsSheet({ onClose }: { onClose: () => void }) {
   const fileRef = useRef<HTMLInputElement>(null)
   const [newName, setNewName] = useState('')
   const [busy, setBusy] = useState(false)
+  const soundOn = useMeta<boolean>(FLOW.sound, true)
 
   async function doExport() {
     const json = await exportData(db)
@@ -60,6 +63,33 @@ export function SettingsSheet({ onClose }: { onClose: () => void }) {
             Tout effacer (pas de limite)
           </button>
         )}
+      </Field>
+
+      <Field label="Sonnerie">
+        <div className="flex items-center gap-2">
+          <button
+            type="button"
+            role="switch"
+            aria-checked={soundOn}
+            className={soundOn ? btnSoft : btnGhost}
+            onClick={() => {
+              void setMeta(db, FLOW.sound, !soundOn)
+              if (!soundOn) playAlarm('soft')
+            }}
+          >
+            <Icon name="bell" className="size-4" />
+            {soundOn ? 'Son activé' : 'Son coupé'}
+          </button>
+          {soundOn && (
+            <button type="button" className={btnGhost} onClick={() => playAlarm('end')}>
+              Essayer
+            </button>
+          )}
+        </div>
+        <p className="mt-2 text-xs text-muted">
+          Sonne à la fin du temps d'une tâche, d'un détour de 5 min et au rappel d'une tâche en attente. Le son marche quand l'app est
+          ouverte à l'écran, et suit le volume du téléphone (pas en mode silencieux sur iPhone).
+        </p>
       </Field>
 
       <Field label="Catégories">

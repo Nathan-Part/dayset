@@ -43,6 +43,7 @@ export function AddSheet({ plan: initialPlan, onClose }: { plan?: DayKey | 'rese
   const [steps, setSteps] = useState<RoutineStep[]>([])
   const suggestion = useLiveQuery(() => suggestEstimate(db, name), [name])
   const [busy, setBusy] = useState(false)
+  const [unknown, setUnknown] = useState(false)
 
   const repeating = repeat !== 'never'
   // « Hier » n'a de sens que pour une tâche ponctuelle déjà faite
@@ -50,8 +51,12 @@ export function AddSheet({ plan: initialPlan, onClose }: { plan?: DayKey | 'rese
   const day: DayKey =
     effectivePlan === 'yesterday' ? yesterday : effectivePlan === 'today' ? today : effectivePlan === 'tomorrow' ? tomorrow : date
   const stepsSum = stepsTotal(steps)
+  // une tâche entre dans une journée avec une durée, ou avec « Je ne sais pas » dit clairement
+  const needsDuration =
+    !repeating && plan !== 'reserve' && effectivePlan !== 'yesterday' && !estimate && stepsSum === undefined && !unknown
   const valid =
     name.trim().length > 0 &&
+    !needsDuration &&
     (repeat !== 'weekdays' || weekdays.length > 0) &&
     (repeat !== 'interval' || interval >= 2)
 
@@ -182,7 +187,13 @@ export function AddSheet({ plan: initialPlan, onClose }: { plan?: DayKey | 'rese
             <span className="text-muted"> · somme des étapes</span>
           </p>
         ) : (
-          <EstimateChips value={estimate} onChange={setEstimate} />
+          <EstimateChips value={estimate} onChange={setEstimate} unknown={unknown} onUnknown={repeating ? undefined : setUnknown} />
+        )}
+        {needsDuration && name.trim().length > 0 && (
+          <p className="mt-2 text-xs font-medium text-warn">Fixe un temps en un appui, ou choisis « Je ne sais pas ».</p>
+        )}
+        {unknown && !estimate && stepsSum === undefined && !repeating && (
+          <p className="mt-2 text-xs text-muted">Elle reste dans ta journée avec un « ? ». Au lancement, le chrono partira pour 15 min.</p>
         )}
       </Field>
 
