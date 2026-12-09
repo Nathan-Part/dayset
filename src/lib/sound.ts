@@ -20,11 +20,33 @@ function context(): Ctx | null {
   return ctx
 }
 
-/** À appeler sur un toucher : autorise les sonneries qui viendront plus tard. */
+/**
+ * À appeler sur un toucher : autorise les sonneries qui viendront plus tard.
+ * Sur iPhone, seule la fin d'un toucher compte (pas son début), et il faut jouer un son, même muet,
+ * pendant ce toucher. On demande aussi un son de type « lecture » pour passer outre le mode silencieux.
+ */
 export function unlockSound() {
+  try {
+    const session = (navigator as Navigator & { audioSession?: { type: string } }).audioSession
+    if (session && session.type !== 'playback') session.type = 'playback'
+  } catch {
+    // ancien Safari : le mode silencieux coupera le son
+  }
   const c = context()
-  if (c && c.state !== 'running') void c.resume().catch(() => undefined)
+  if (!c) return
+  if (c.state !== 'running') void c.resume().catch(() => undefined)
+  try {
+    const src = c.createBufferSource()
+    src.buffer = c.createBuffer(1, 1, 22050)
+    src.connect(c.destination)
+    src.start(0)
+  } catch {
+    // rien à faire
+  }
 }
+
+/** Gestes qui autorisent le son sur tous les téléphones (le début d'un toucher ne suffit pas sur iPhone). */
+export const UNLOCK_EVENTS = ['touchend', 'pointerup', 'click', 'keydown'] as const
 
 function beep(c: Ctx, at: number, freq: number, dur: number) {
   const osc = c.createOscillator()

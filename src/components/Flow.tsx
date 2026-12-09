@@ -29,7 +29,7 @@ import { formatMin, plural, timeOfDay } from '../lib/format'
 import { useDayItems, useMeta, useNow, useRunningItems } from '../lib/hooks'
 import { useItemActions } from '../lib/itemActions'
 import { useNav } from '../lib/nav'
-import { playAlarm, unlockSound } from '../lib/sound'
+import { UNLOCK_EVENTS, playAlarm, unlockSound } from '../lib/sound'
 import { useToast } from '../lib/toast'
 import { PlaceIcon } from './pickers'
 import { Icon, btnGhost, btnPrimary, btnSoft } from './ui'
@@ -64,8 +64,10 @@ export function FlowWatcher() {
 
   // le son n'est permis qu'après un toucher : on le « réveille » à chaque toucher
   useEffect(() => {
-    window.addEventListener('pointerdown', unlockSound, { passive: true })
-    return () => window.removeEventListener('pointerdown', unlockSound)
+    for (const ev of UNLOCK_EVENTS) window.addEventListener(ev, unlockSound, { passive: true, capture: true })
+    return () => {
+      for (const ev of UNLOCK_EVENTS) window.removeEventListener(ev, unlockSound, { capture: true })
+    }
   }, [])
 
   /* ---- compte à rebours à zéro ---- */
