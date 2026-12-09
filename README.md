@@ -37,7 +37,7 @@ Every morning, the app answers three questions:
 - **Day view**: a week strip shows each day's planned workload against the time available, and overloaded days turn red.
 - **Quick add**: name, estimated duration, day or backlog, category, optional fixed time, deadline and note.
 - **Nothing gets lost**: an unfinished task moves to the backlog at the end of the day, and a one-card-at-a-time review helps you reschedule it.
-- **Schedule**: a calendar to plan "from 4 p.m. to 5 p.m." with an existing task or a new one; the duration is worked out from the hours. Timed tasks sit at the top in hour order, turn red once their slot has passed, and the daily summary shows the planned slot in red when the real hours differ.
+- **Schedule**: a calendar to plan "from 4 p.m. to 5 p.m." with any of the day's tasks or routines, or a new task; the duration is worked out from the hours. Timed tasks sit at the top in hour order, turn red once their slot has passed, and the daily summary shows the planned slot in red when the real hours differ.
 - **Subtasks**: split a task into steps, each with its own estimate and timer.
 - **Routines**: every day, on chosen weekdays or every N days, with steps, pauses for holidays, an end date and completion rates over 7 and 30 days.
 - **Time tracking**: a full-screen focus mode, a mini player on every tab and a "forgotten timer?" prompt after 3 hours. Two timers can run at the same time: each task keeps its real hours, and the daily summary marks the overlap ("at the same time as …") and counts the shared time once in the day's total.

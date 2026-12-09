@@ -4,8 +4,8 @@ import { MonthCalendar } from '../components/MonthCalendar'
 import { PlaceIcon } from '../components/pickers'
 import { Chip, Icon, Sheet, btnGhost, btnPrimary, inputBase, inputClass } from '../components/ui'
 import { db } from '../db'
-import { addTask, scheduleTask, updateTask } from '../domain/actions'
-import { type SchedulePick, loadSchedulePicks } from '../domain/queries'
+import { addTask, scheduleTask, updateRoutine, updateTask } from '../domain/actions'
+import { loadSchedulePicks } from '../domain/queries'
 import {
   addMinutes,
   defaultSlotStart,
@@ -26,18 +26,34 @@ import { useToast } from '../lib/toast'
 const QUICK = [30, 60, 90, 120]
 const norm = (s: string) => s.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '').trim()
 
-/** Où en est une tâche proposée, vue depuis le jour choisi. */
-function pickInfo(p: SchedulePick, day: DayKey, today: DayKey): string {
-  if (!p.day) return p.task.needsReview ? 'à replanifier' : 'en réserve'
-  const when = p.day === day ? 'ce jour-là' : dayLabel(p.day, today).toLowerCase()
-  return p.task.time ? `${when} · ${slotLabel(p.task.time, p.task.estimateMin)}` : when
+/** Une proposition de la liste : une tâche à faire, ou une routine prévue ce jour-là. */
+interface Pick {
+  kind: 'task' | 'routine'
+  id: string
+  name: string
+  onSite: boolean
+  time?: string
+  estimateMin?: number
+  /** Découpée : sa durée est la somme de ses étapes. */
+  hasSteps: boolean
+  /** Jour prévu ; absent = en réserve. */
+  day?: DayKey
+  needsReview?: boolean
+  createdAt: number
 }
 
-/** Ordre des propositions : d'abord ce qui attend une heure ce jour-là, puis la réserve, puis les autres jours. */
-function pickRank(p: SchedulePick, day: DayKey): number {
-  if (p.day === day) return p.task.time ? 3 : 0
-  if (!p.day) return 1
-  return 2
+/** Où en est une proposition, vue depuis le jour choisi. */
+function pickInfo(p: Pick, day: DayKey, today: DayKey): string {
+  if (!p.day) return p.needsReview ? 'à replanifier' : 'en réserve'
+  const when = p.kind === 'routine' ? 'routine' : p.day === day ? 'ce jour-là' : dayLabel(p.day, today).toLowerCase()
+  return p.time ? `${when} · ${slotLabel(p.time, p.estimateMin)}` : when
+}
+
+/** Ordre : tout ce qui est prévu ce jour-là (sans heure d'abord), puis la réserve, puis les autres jours. */
+function pickRank(p: Pick, day: DayKey): number {
+  if (p.day === day) return p.time ? 1 : 0
+  if (!p.day) return 2
+  return 3
 }
 
 /**
@@ -55,18 +71,18 @@ export function ScheduleSheet({ onClose }: { onClose: () => void }) {
   const [startTouched, setStartTouched] = useState(false)
   const [end, setEnd] = useState('')
   const [text, setText] = useState('')
-  const [selected, setSelected] = useState<SchedulePick | null>(null)
+  const [selected, setSelected] = useState<Pick | null>(null)
   const [busy, setBusy] = useState(false)
   const formRef = useRef<HTMLDivElement>(null)
 
   // une tâche découpée a la durée de ses étapes : la fin se lit, elle ne se règle pas
   const locked = !!selected?.hasSteps
-  const effectiveEnd = locked ? (slotEnd(start, selected!.task.estimateMin) ?? '') : end
+  const effectiveEnd = locked ? (slotEnd(start, selected!.estimateMin) ?? '') : end
   const duration = isHHMM(start) && effectiveEnd ? durationBetween(start, effectiveEnd) : null
   const badEnd = !locked && !!end && duration === null
-  const name = selected ? selected.task.name : text.trim()
+  const name = selected ? selected.name : text.trim()
   const valid = isHHMM(start) && !badEnd && name.length > 0
-  const editing = !!selected && selected.day === day && !!selected.task.time
+  const editing = !!selected && selected.day === day && !!selected.time
 
   const pickDay = (d: DayKey) => {
     setDay(d)
@@ -83,20 +99,20 @@ export function ScheduleSheet({ onClose }: { onClose: () => void }) {
     setStart(v)
   }
 
-  const choose = (p: SchedulePick) => {
+  const choose = (p: Pick) => {
     setSelected(p)
     setText('')
-    const time = p.day === day && p.task.time ? p.task.time : start
+    const time = p.day === day && p.time ? p.time : start
     if (time !== start) {
       setStart(time)
       setStartTouched(true)
     }
     // la durée déjà connue de la tâche s'affiche comme heure de fin (modifiable)
-    setEnd(!p.hasSteps ? (slotEnd(time, p.task.estimateMin) ?? '') : '')
+    setEnd(!p.hasSteps ? (slotEnd(time, p.estimateMin) ?? '') : '')
   }
 
   const editSlot = (item: DayItem) => {
-    const p = picks?.todo.find((x) => x.task.id === item.taskId)
+    const p = allPicks.find((x) => x.id === (item.kind === 'routine' ? item.routineId : item.taskId))
     if (!p) return
     choose(p)
     formRef.current?.scrollIntoView({ block: 'start', behavior: 'smooth' })
@@ -116,10 +132,13 @@ export function ScheduleSheet({ onClose }: { onClose: () => void }) {
       const nowMs = Date.now()
       // une fin indiquée donne la durée ; pas de fin = pas de durée (sauf tâche découpée)
       const estimateMin = locked ? undefined : duration ?? null
-      if (selected) await scheduleTask(db, selected.task.id, { day, time: start, estimateMin }, nowMs)
+      if (selected?.kind === 'routine') {
+        // l'heure d'une routine vaut pour tous ses jours
+        await updateRoutine(db, selected.id, locked ? { time: start } : { time: start, estimateMin: estimateMin ?? undefined }, nowMs)
+      } else if (selected) await scheduleTask(db, selected.id, { day, time: start, estimateMin }, nowMs)
       else await addTask(db, { name: text, plan: day, time: start, estimateMin: estimateMin ?? undefined }, nowMs)
       toast({
-        text: `${name} · ${dayLabel(day, today).toLowerCase()} ${slotLabel(start, locked ? selected!.task.estimateMin : (duration ?? undefined))}`,
+        text: `${name} · ${dayLabel(day, today).toLowerCase()} ${slotLabel(start, locked ? selected!.estimateMin : (duration ?? undefined))}`,
         duration: 3000,
       })
       // le créneau suivant commence où celui-ci finit (un autre jour reprend l'heure par défaut)
@@ -132,19 +151,53 @@ export function ScheduleSheet({ onClose }: { onClose: () => void }) {
 
   const timed = sortBySchedule((items ?? []).filter((i) => isHHMM(i.time) && (i.status === 'todo' || i.status === 'done')))
 
+  const taskPicks: Pick[] = (picks?.todo ?? []).map(({ task, day: d, hasSteps }) => ({
+    kind: 'task',
+    id: task.id,
+    name: task.name,
+    onSite: !!task.onSite,
+    time: task.time,
+    estimateMin: task.estimateMin,
+    hasSteps,
+    day: d,
+    needsReview: task.needsReview,
+    createdAt: task.createdAt,
+  }))
+  // les routines prévues ce jour-là (y compris les jours à venir)
+  const routinePicks: Pick[] = []
+  for (const i of items ?? []) {
+    if (i.kind !== 'routine' || !i.routineId || i.status !== 'todo' || routinePicks.some((p) => p.id === i.routineId)) continue
+    routinePicks.push({
+      kind: 'routine',
+      id: i.routineId,
+      name: i.name,
+      onSite: !!i.onSite,
+      time: i.time,
+      estimateMin: i.estimateMin,
+      hasSteps: i.subtasksTotal > 0,
+      day,
+      createdAt: 0,
+    })
+  }
+  const allPicks = [...taskPicks, ...routinePicks]
+
   const needle = norm(text)
-  const todoPicks = (picks?.todo ?? [])
-    .filter((p) => !selected || p.task.id !== selected.task.id)
-    .filter((p) => !needle || norm(p.task.name).includes(needle))
+  const sorted = allPicks
+    .filter((p) => !selected || p.id !== selected.id)
+    .filter((p) => !needle || norm(p.name).includes(needle))
     .sort((a, b) => {
       const r = pickRank(a, day) - pickRank(b, day)
       if (r) return r
-      if (a.task.needsReview !== b.task.needsReview) return a.task.needsReview ? -1 : 1
+      if (a.time && b.time) return a.time.localeCompare(b.time)
+      if (a.kind !== b.kind) return a.kind === 'task' ? -1 : 1
+      if (a.needsReview !== b.needsReview) return a.needsReview ? -1 : 1
       if (a.day && b.day && a.day !== b.day) return a.day.localeCompare(b.day)
-      if (a.task.time && b.task.time) return a.task.time.localeCompare(b.task.time)
-      return b.task.createdAt - a.task.createdAt
+      return b.createdAt - a.createdAt
     })
-    .slice(0, needle ? 8 : 6)
+  // tout ce qui est prévu ce jour-là est toujours proposé ; le reste, quelques-unes
+  const ofDay = sorted.filter((p) => p.day === day)
+  const others = sorted.filter((p) => p.day !== day)
+  const todoPicks = [...ofDay, ...others.slice(0, needle ? 8 : 5)]
   const namePicks = needle
     ? (picks?.doneNames ?? []).filter((n) => norm(n).includes(needle) && norm(n) !== needle).slice(0, 3)
     : []
@@ -219,10 +272,13 @@ export function ScheduleSheet({ onClose }: { onClose: () => void }) {
         <div className="mt-4">
           {selected ? (
             <div className="flex items-center gap-2 rounded-xl border border-accent bg-accent-soft px-3 py-2.5 text-accent">
-              <PlaceIcon onSite={selected.task.onSite} />
+              {selected.kind === 'routine' ? <Icon name="repeat" className="size-4 shrink-0" /> : <PlaceIcon onSite={selected.onSite} />}
               <span className="min-w-0 flex-1">
-                <span className="block break-words text-[15px] font-semibold leading-snug">{selected.task.name}</span>
-                <span className="block text-xs opacity-80">{pickInfo(selected, day, today)}</span>
+                <span className="block break-words text-[15px] font-semibold leading-snug">{selected.name}</span>
+                <span className="block text-xs opacity-80">
+                  {pickInfo(selected, day, today)}
+                  {selected.kind === 'routine' && ' · l\'heure vaut pour tous ses jours'}
+                </span>
               </span>
               <button type="button" aria-label="Choisir une autre tâche" onClick={() => setSelected(null)} className="rounded-full p-1">
                 <Icon name="x" className="size-4" />
@@ -244,11 +300,11 @@ export function ScheduleSheet({ onClose }: { onClose: () => void }) {
         {!selected && (todoPicks.length > 0 || namePicks.length > 0) && (
           <ul className="mt-2 divide-y divide-line overflow-hidden rounded-2xl border border-line/70">
             {todoPicks.map((p) => (
-              <li key={p.task.id}>
+              <li key={`${p.kind}:${p.id}`}>
                 <button type="button" onClick={() => choose(p)} className="flex w-full items-center gap-2.5 px-3 py-2.5 text-left active:bg-bg">
-                  <PlaceIcon onSite={p.task.onSite} />
-                  <span className="min-w-0 flex-1 truncate text-[15px]">{p.task.name}</span>
-                  <span className={`shrink-0 text-xs ${p.task.needsReview && !p.day ? 'text-warn' : 'text-muted'}`}>{pickInfo(p, day, today)}</span>
+                  {p.kind === 'routine' ? <Icon name="repeat" className="size-4 shrink-0 text-muted" /> : <PlaceIcon onSite={p.onSite} />}
+                  <span className="min-w-0 flex-1 truncate text-[15px]">{p.name}</span>
+                  <span className={`shrink-0 text-xs ${p.needsReview && !p.day ? 'text-warn' : 'text-muted'}`}>{pickInfo(p, day, today)}</span>
                 </button>
               </li>
             ))}
@@ -279,12 +335,13 @@ export function ScheduleSheet({ onClose }: { onClose: () => void }) {
             {timed.map((i) => {
               const late = day === today && slotState(i, now) === 'late'
               const done = i.status === 'done'
-              const editable = !done && i.kind === 'task' && !!i.taskId
+              const editable = !done && !!(i.kind === 'routine' ? i.routineId : i.taskId)
+              const ownId = i.kind === 'routine' ? i.routineId : i.taskId
               return (
                 <li
                   key={i.id}
                   className={`flex items-center gap-2 rounded-xl border px-3 py-2 ${
-                    late ? 'border-bad bg-bad-soft' : selected?.task.id === i.taskId ? 'border-accent bg-accent-soft' : 'border-line/70 bg-surface'
+                    late ? 'border-bad bg-bad-soft' : selected?.id === ownId ? 'border-accent bg-accent-soft' : 'border-line/70 bg-surface'
                   }`}
                 >
                   <button
@@ -308,8 +365,9 @@ export function ScheduleSheet({ onClose }: { onClose: () => void }) {
                       type="button"
                       aria-label={`Retirer l'heure de ${i.name}`}
                       onClick={() => {
-                        void updateTask(db, i.taskId!, { time: undefined })
-                        if (selected?.task.id === i.taskId) reset(start)
+                        if (i.kind === 'routine') void updateRoutine(db, i.routineId!, { time: undefined }, Date.now())
+                        else void updateTask(db, i.taskId!, { time: undefined })
+                        if (selected?.id === ownId) reset(start)
                       }}
                       className="-mr-1 rounded-full p-1.5 text-muted active:bg-bg"
                     >
@@ -321,7 +379,7 @@ export function ScheduleSheet({ onClose }: { onClose: () => void }) {
             })}
           </ul>
         )}
-        {timed.some((i) => i.status === 'todo' && i.kind === 'task') && (
+        {timed.some((i) => i.status === 'todo') && (
           <p className="mt-2 px-1 text-xs text-muted">Touche une tâche pour changer son heure ; ✕ lui retire son heure (elle reste prévue ce jour-là).</p>
         )}
       </section>

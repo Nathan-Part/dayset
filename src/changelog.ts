@@ -15,6 +15,16 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '2.7',
+    date: '2026-12-09',
+    title: 'Planning : toutes les tâches du jour et les routines',
+    changes: [
+      'Sous « Quelle tâche ? », le planning propose maintenant toutes les tâches du jour choisi, plus quelques-unes de la réserve et des autres jours.',
+      'Les routines du jour apparaissent aussi : tu peux leur donner un horaire, qui vaut pour tous leurs jours.',
+      'Dans la liste « À heure fixe », une routine se modifie ou perd son heure comme une tâche.',
+    ],
+  },
+  {
     version: '2.6',
     date: '2026-12-08',
     title: 'Deux chronos en même temps',
