@@ -2,6 +2,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { useRegisterSW } from 'virtual:pwa-register/react'
 import { FlowWatcher, MorningScreen } from './components/Flow'
+import { FLOW } from './domain/flow'
 import { ForgottenTimer } from './components/ForgottenTimer'
 import { backfillStepTimes, cleanupReopenedTimes } from './domain/actions'
 import { CatchUpSheet } from './views/CatchUpSheet'
@@ -14,7 +15,7 @@ import { copiesDb, takeDailyCopy } from './domain/copies'
 import { useToast } from './lib/toast'
 import { absenceToConfirm, runRollover } from './domain/rollover'
 import { dayShort, plural } from './lib/format'
-import { useReserve, useRunningItems, useRunningSessions, useToday } from './lib/hooks'
+import { useMeta, useReserve, useRunningItems, useRunningSessions, useToday } from './lib/hooks'
 import { NavContext, type SheetState, type Tab } from './lib/nav'
 import { AddSheet } from './views/AddSheet'
 import { BilanView } from './views/BilanView'
@@ -133,6 +134,7 @@ function Shell() {
   // chronos oubliés pour lesquels on a déjà répondu « il tourne toujours »
   const [okTimers, setOkTimers] = useState<string[]>([])
   const runningItems = useRunningItems()
+  const detour = useMeta<unknown>(FLOW.detour, null)
 
   // quand le jour change, la vue suit si l'on regardait « aujourd'hui »
   const prevToday = useRef(today)
@@ -242,7 +244,7 @@ function Shell() {
 
   const close = () => setSheet(null)
   // le mini-lecteur a une ligne par chrono en cours
-  const playerRem = (running?.length ?? 0) * PLAYER_ROW_REM
+  const playerRem = ((running?.length ?? 0) + (detour ? 1 : 0)) * PLAYER_ROW_REM
   const forgotten = runningItems?.find(
     (r) =>
       !okTimers.includes(r.session.id) &&

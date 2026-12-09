@@ -11,6 +11,8 @@ import {
   blockEntry,
   countedOf,
   dueWaiting,
+  endDetour,
+  startDetour,
   emptyFlow,
   extendCountdown,
   getFlow,
@@ -96,6 +98,37 @@ describe('compte à rebours', () => {
     await startTimer(db, entry, at())
     const c = countedOf((await loadItem(db, entry))!, at(9, 6))
     expect(c).toMatchObject({ key: `${entry}|s1`, name: 'Sortir les affaires', estimateMin: 5, spentSec: 360 })
+  })
+})
+
+describe('détour', () => {
+  it("arrête le chrono de la tâche pendant le détour, puis le relance sur la même étape", async () => {
+    const id = await addTask(db, { name: 'Valise', plan: MON }, at())
+    await db.subtasks.bulkAdd([
+      { id: 's1', taskId: id, name: 'Sortir', estimateMin: 5, status: 'todo', position: 1000 },
+      { id: 's2', taskId: id, name: 'Plier', estimateMin: 10, status: 'todo', position: 2000 },
+    ])
+    const entry = taskEntryId(id, MON)
+    await startTimer(db, entry, at(9), 's2')
+    await startDetour(db, entry, at(9, 3))
+    expect((await loadItem(db, entry))!.runningSince).toBeUndefined()
+    expect(await getMeta(db, FLOW.detour, null)).toMatchObject({ entryId: entry, subtaskId: 's2' })
+
+    expect(await endDetour(db, at(9, 8))).toBe(entry)
+    expect(await getMeta(db, FLOW.detour, null)).toBeNull()
+    const item = (await loadItem(db, entry))!
+    expect(item.runningSubtaskId).toBe('s2')
+    // les 5 minutes de détour ne sont pas comptées : 3 min avant, 2 min après
+    expect(countedOf(item, at(9, 10)).spentSec).toBe(300)
+  })
+
+  it('une tâche finie pendant le détour ne repart pas', async () => {
+    const entry = taskEntryId(await addTask(db, { name: 'A', estimateMin: 10, plan: MON }, at()), MON)
+    await startTimer(db, entry, at(9))
+    await startDetour(db, entry, at(9, 1))
+    await db.entries.update(entry, { status: 'done' })
+    expect(await endDetour(db, at(9, 6))).toBeUndefined()
+    expect(await getMeta(db, FLOW.detour, null)).toBeNull()
   })
 })
 

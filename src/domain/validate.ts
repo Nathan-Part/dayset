@@ -117,7 +117,7 @@ const SCHEMA: Record<string, { label: string; required: Record<string, Check>; o
         case 'nowFlow':
           return v === null || (isRow(v) && day(v.day) && listOf(str)(v.blocked) && optional(str)(v.pick) && optional(str)(v.cut)) ? null : 'tâche du moment'
         case 'detour':
-          return v === null || (isRow(v) && str(v.entryId) && num(v.startAt)) ? null : 'détour'
+          return v === null || (isRow(v) && str(v.entryId) && num(v.startAt) && optional(str)(v.subtaskId)) ? null : 'détour'
         case 'morningSeen':
           return optional(day)(v) ? null : 'début de journée'
         case 'dayEnd':

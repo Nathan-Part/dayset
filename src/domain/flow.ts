@@ -1,4 +1,5 @@
 import { type AppDB, getMeta, newId, setMeta } from '../db'
+import { pauseTimer, startTimer } from './actions'
 import { todayOf } from './dates'
 import { loadItem } from './queries'
 import { isHHMM, slotState } from './schedule'
@@ -192,10 +193,34 @@ export function dueWaiting(waiting: Waiting, nowMs: number): string[] {
 
 export interface Detour {
   entryId: string
+  /** Étape qui était chronométrée : c'est elle qui repart au retour. */
+  subtaskId?: string
   startAt: number
 }
 
 export const detourLeftSec = (detour: Detour, nowMs: number) => DETOUR_MIN * 60 - (nowMs - detour.startAt) / 1000
+
+/** Détour : le chrono de la tâche s'arrête, ces 5 minutes ne lui sont pas comptées. */
+export async function startDetour(d: AppDB, entryId: string, nowMs: number) {
+  const running = (await d.sessions.where('running').equals(1).toArray()).find((s) => s.entryId === entryId)
+  if (!running) return
+  await pauseTimer(d, nowMs, entryId)
+  await setMeta(d, FLOW.detour, { entryId, subtaskId: running.subtaskId, startAt: nowMs } satisfies Detour)
+}
+
+/** Fin du détour (« Je reviens » ou 5 minutes passées) : le chrono de la tâche repart là où il était. */
+export async function endDetour(d: AppDB, nowMs: number): Promise<string | undefined> {
+  const detour = await getMeta<Detour | null>(d, FLOW.detour, null)
+  if (!detour) return undefined
+  const entry = await d.entries.get(detour.entryId)
+  if (entry?.status !== 'todo') {
+    await setMeta(d, FLOW.detour, null)
+    return undefined
+  }
+  await startTimer(d, detour.entryId, nowMs, detour.subtaskId)
+  await onTimerStarted(d, detour.entryId, nowMs)
+  return detour.entryId
+}
 
 /* ------------------------------------------------------------------ */
 /* Au lancement d'un chrono                                            */
@@ -224,9 +249,8 @@ export async function onTimerStarted(d: AppDB, entryId: string, nowMs: number) {
       blocked: flow.blocked.filter((id) => id !== entryId),
     })
   }
-  // un détour appartient à la tâche d'où il est parti
-  const detour = await getMeta<Detour | null>(d, FLOW.detour, null)
-  if (detour && detour.entryId !== entryId) await setMeta(d, FLOW.detour, null)
+  // relancer un chrono, quel qu'il soit, met fin au détour
+  if (await getMeta<Detour | null>(d, FLOW.detour, null)) await setMeta(d, FLOW.detour, null)
 }
 
 /* ------------------------------------------------------------------ */

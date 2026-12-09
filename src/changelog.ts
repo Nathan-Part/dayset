@@ -15,6 +15,16 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '2.9',
+    date: '2026-12-09',
+    title: 'Détour sans compter le temps, et la sonnerie sur iPhone',
+    changes: [
+      'Pendant un détour, le chrono de la tâche s\'arrête : ces 5 minutes ne lui sont plus comptées. Il repart tout seul à la fin du détour, ou quand tu appuies sur « Je reviens ».',
+      'Le détour en cours s\'affiche en bas de l\'écran avec les minutes qui restent.',
+      'Correction : la sonnerie ne marchait pas sur iPhone. Elle sonne maintenant tant que l\'app est ouverte, même en mode silencieux.',
+    ],
+  },
+  {
     version: '2.8',
     date: '2026-12-09',
     title: 'Ne plus perdre son temps : compte à rebours, « Maintenant », « Plus tard »',

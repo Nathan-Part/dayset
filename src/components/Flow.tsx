@@ -14,6 +14,7 @@ import {
   clearWaiting,
   countedOf,
   detourLeftSec,
+  endDetour,
   dueWaiting,
   emptyFlow,
   extendCountdown,
@@ -89,14 +90,18 @@ export function FlowWatcher() {
   }, [alarmId, soundOn])
 
   /* ---- détour ---- */
-  const detourItem = detour ? running?.find((r) => r.item.id === detour.entryId)?.item : undefined
-  const detourOver = !!detour && !!detourItem && detourLeftSec(detour, now) <= 0
+  // 5 minutes passées : le chrono de la tâche repart tout seul, et on le signale
+  const [detourBack, setDetourBack] = useState<string | null>(null)
+  const detourOver = !!detour && detourLeftSec(detour, now) <= 0
   useEffect(() => {
-    // la tâche n'est plus chronométrée : le détour n'a plus lieu d'être
-    if (detour && running && !running.some((r) => r.item.id === detour.entryId)) void setMeta(db, FLOW.detour, null)
-  }, [detour, running])
-  useEffect(() => {
-    if (detourOver && soundOn) playAlarm('end')
+    if (!detourOver) return
+    void (async () => {
+      const id = await endDetour(db, Date.now())
+      const item = id ? await loadItem(db, id) : null
+      if (!item) return
+      if (soundOn) playAlarm('end')
+      setDetourBack(item.name)
+    })()
   }, [detourOver, soundOn])
 
   /* ---- tâches en attente arrivées à leur rappel ---- */
@@ -222,7 +227,7 @@ export function FlowWatcher() {
     )
   }
 
-  if (detourOver && detourItem) {
+  if (detourBack) {
     return (
       <Decision label="Détour terminé">
         <div className="flex items-center gap-2 text-bad">
@@ -230,17 +235,10 @@ export function FlowWatcher() {
           <h2 className="text-lg font-semibold">Détour terminé</h2>
         </div>
         <p className="mt-1 text-sm text-muted">
-          Les 5 minutes sont passées. Retour à <span className="font-semibold text-ink">« {detourItem.name} »</span>. Si ça t'intrigue
-          encore, note-le pour plus tard.
+          Les 5 minutes sont passées : le chrono de <span className="font-semibold text-ink">« {detourBack} »</span> est reparti. Si ça
+          t'intrigue encore, note-le pour plus tard.
         </p>
-        <button
-          type="button"
-          className={`${btnPrimary} mt-4 w-full py-3`}
-          onClick={async () => {
-            await setMeta(db, FLOW.detour, null)
-            setFocus(detourItem.id)
-          }}
-        >
+        <button type="button" className={`${btnPrimary} mt-4 w-full py-3`} onClick={() => setDetourBack(null)}>
           Je reviens à ma tâche
         </button>
       </Decision>

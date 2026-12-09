@@ -13,6 +13,8 @@ import {
   addLater,
   countedOf,
   detourLeftSec,
+  endDetour,
+  startDetour,
   markCut,
   setIntent,
   setWaiting,
@@ -82,14 +84,37 @@ export const PLAYER_ROW_REM = 3.25
 export function MiniPlayer() {
   const running = useRunningItems()
   const now = useNow(1000)
-  if (!running?.length) return null
+  const detour = useMeta<Detour | null>(FLOW.detour, null)
+  if (!running?.length && !detour) return null
   return (
     <div className="pointer-events-none fixed inset-x-0 bottom-[calc(env(safe-area-inset-bottom)+4.25rem)] z-30 flex justify-center px-3">
       <div className="flex w-full max-w-md flex-col gap-1">
-        {running.map(({ item }) => (
-          <MiniRow key={item.id} item={item} now={now} together={running.length > 1} />
+        {detour && <DetourRow detour={detour} now={now} />}
+        {(running ?? []).map(({ item }) => (
+          <MiniRow key={item.id} item={item} now={now} together={(running?.length ?? 0) > 1} />
         ))}
       </div>
+    </div>
+  )
+}
+
+/** Pendant un détour, le chrono de la tâche est arrêté : cette ligne montre les minutes qui restent. */
+function DetourRow({ detour, now }: { detour: Detour; now: number }) {
+  const { setFocus } = useNav()
+  return (
+    <div className="pointer-events-auto flex w-full items-center gap-3 rounded-2xl bg-warn px-3 py-2 text-surface shadow-lg">
+      <button type="button" className="flex min-w-0 flex-1 items-center gap-2 text-left" onClick={() => setFocus(detour.entryId)}>
+        <Icon name="detour" className="size-4 shrink-0" />
+        <span className="truncate text-sm font-semibold">Détour · tâche en pause</span>
+      </button>
+      <span className="text-lg font-semibold tabular">{formatClock(Math.max(0, detourLeftSec(detour, now)))}</span>
+      <button
+        type="button"
+        onClick={() => void endDetour(db, Date.now())}
+        className="rounded-full bg-surface/25 px-3 py-1.5 text-xs font-semibold active:scale-95"
+      >
+        Je reviens
+      </button>
     </div>
   )
 }
@@ -174,7 +199,7 @@ export function FocusScreen({ entryId, onClose }: { entryId: string; onClose: ()
   const over = est !== undefined && spent > est
   const ratio = est ? Math.min(1, spent / est) : 0
   const extended = !!estMin && est !== undefined && est > estMin * 60
-  const onDetour = !!detour && detour.entryId === item.id && running
+  const onDetour = !!detour && detour.entryId === item.id
   const pendingNotes = later.filter((n) => n.kind === 'note').length
 
   return (
@@ -244,7 +269,7 @@ export function FocusScreen({ entryId, onClose }: { entryId: string; onClose: ()
           <div className="mt-5 flex w-full max-w-xs items-center gap-3 rounded-2xl bg-warn-soft px-4 py-3 text-left text-warn">
             <Icon name="detour" className="size-5 shrink-0" />
             <span className="flex-1 text-sm font-semibold tabular">Détour · reste {formatClock(Math.max(0, detourLeftSec(detour, now)))}</span>
-            <button type="button" className="rounded-xl bg-surface px-3 py-1.5 text-sm font-semibold text-ink" onClick={() => void setMeta(db, FLOW.detour, null)}>
+            <button type="button" className="rounded-xl bg-surface px-3 py-1.5 text-sm font-semibold text-ink" onClick={() => void endDetour(db, Date.now())}>
               Je reviens
             </button>
           </div>
@@ -330,7 +355,7 @@ export function FocusScreen({ entryId, onClose }: { entryId: string; onClose: ()
           icon="detour"
           label={`Détour ${DETOUR_MIN} min`}
           disabled={!running || onDetour}
-          onClick={() => void setMeta(db, FLOW.detour, { entryId: item.id, startAt: Date.now() } satisfies Detour)}
+          onClick={() => void startDetour(db, item.id, Date.now())}
         />
         <Tool icon="hourglass" label="En attente" disabled={item.status !== 'todo'} onClick={() => setPanel('wait')} />
         <Tool
