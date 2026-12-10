@@ -9,7 +9,7 @@ import { exportData } from '../domain/backup'
 import { copiesDb, copyData, importFileKeepingCopy, listCopies, restoreCopy } from '../domain/copies'
 import { dayKeyOf } from '../domain/dates'
 import { FLOW } from '../domain/flow'
-import { playAlarm } from '../lib/sound'
+import { testAlarm } from '../lib/sound'
 import { dayLabel, dayShort, timeOfDay } from '../lib/format'
 import { saveTextFile } from '../lib/files'
 import { useCategories, useMeta } from '../lib/hooks'
@@ -74,21 +74,22 @@ export function SettingsSheet({ onClose }: { onClose: () => void }) {
             className={soundOn ? btnSoft : btnGhost}
             onClick={() => {
               void setMeta(db, FLOW.sound, !soundOn)
-              if (!soundOn) playAlarm('soft')
+              if (!soundOn) testAlarm()
             }}
           >
             <Icon name="bell" className="size-4" />
             {soundOn ? 'Son activé' : 'Son coupé'}
           </button>
           {soundOn && (
-            <button type="button" className={btnGhost} onClick={() => playAlarm('end')}>
+            <button type="button" className={btnGhost} onClick={() => testAlarm()}>
               Essayer
             </button>
           )}
         </div>
         <p className="mt-2 text-xs text-muted">
-          Sonne à la fin du temps d'une tâche, d'un détour de 5 min et au rappel d'une tâche en attente. Le son marche quand l'app est
-          ouverte à l'écran, et suit le volume du téléphone (pas en mode silencieux sur iPhone).
+          À la fin du temps d'une tâche, d'un détour de 5 min ou d'une attente, l'alarme sonne et vibre sans s'arrêter jusqu'à ce que tu
+          choisisses quoi faire. Elle suit le volume du téléphone : monte-le au maximum. Tant qu'un chrono tourne, l'écran reste allumé
+          pour que l'alarme puisse sonner.
         </p>
       </Field>
 

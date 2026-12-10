@@ -15,6 +15,16 @@ export interface Release {
 
 export const RELEASES: Release[] = [
   {
+    version: '3.0',
+    date: '2026-12-10',
+    title: 'Alarme forte qui sonne jusqu\'à ce que tu agisses',
+    changes: [
+      'Quand le temps d\'une tâche est écoulé, à la fin d\'un détour ou d\'une attente, l\'alarme sonne fort et vibre sans s\'arrêter, jusqu\'à ce que tu choisisses quoi faire.',
+      'La fin d\'une attente ouvre maintenant un choix : « Je m\'y remets » ou « Juste après ma tâche en cours ».',
+      'Tant qu\'un chrono tourne, l\'écran reste allumé pour que l\'alarme puisse sonner. « Essayer », dans les Réglages, la fait entendre 3 secondes.',
+    ],
+  },
+  {
     version: '2.9',
     date: '2026-12-09',
     title: 'Détour sans compter le temps, et la sonnerie sur iPhone',

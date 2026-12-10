@@ -48,35 +48,80 @@ export function unlockSound() {
 /** Gestes qui autorisent le son sur tous les téléphones (le début d'un toucher ne suffit pas sur iPhone). */
 export const UNLOCK_EVENTS = ['touchend', 'pointerup', 'click', 'keydown'] as const
 
-function beep(c: Ctx, at: number, freq: number, dur: number) {
+/** Un bip : onde carrée, bien plus perçante qu'un son doux, au volume maximum. */
+function beep(c: Ctx, at: number, freq: number, dur: number, vol = 0.9) {
   const osc = c.createOscillator()
   const gain = c.createGain()
-  osc.type = 'sine'
+  osc.type = 'square'
   osc.frequency.value = freq
   gain.gain.setValueAtTime(0.0001, at)
-  gain.gain.exponentialRampToValueAtTime(0.5, at + 0.02)
+  gain.gain.exponentialRampToValueAtTime(vol, at + 0.01)
+  gain.gain.setValueAtTime(vol, at + dur - 0.02)
   gain.gain.exponentialRampToValueAtTime(0.0001, at + dur)
   osc.connect(gain).connect(c.destination)
   osc.start(at)
   osc.stop(at + dur + 0.02)
 }
 
-/** « end » : le temps est écoulé (trois bips nets) ; « soft » : un rappel (deux notes montantes). */
-export function playAlarm(kind: 'end' | 'soft' = 'end') {
+/** Un motif d'alarme d'environ 1 s : quatre bips rapides sur deux notes aiguës, comme un réveil. */
+function alarmPattern(c: Ctx) {
+  const t = c.currentTime + 0.03
+  for (let i = 0; i < 4; i++) beep(c, t + i * 0.2, i % 2 ? 2000 : 2600, 0.13)
+}
+
+const PERIOD_MS = 1100
+let loop: ReturnType<typeof setInterval> | null = null
+
+function ringOnce() {
   try {
-    navigator.vibrate?.(kind === 'end' ? [250, 120, 250, 120, 400] : [200, 100, 200])
+    navigator.vibrate?.([300, 100, 300, 100, 300])
   } catch {
     // pas de vibreur : tant pis
   }
   const c = context()
   if (!c) return
   if (c.state !== 'running') void c.resume().catch(() => undefined)
-  const t = c.currentTime + 0.05
-  if (kind === 'end') {
-    for (let i = 0; i < 3; i++) beep(c, t + i * 0.42, 880, 0.3)
-    for (let i = 0; i < 3; i++) beep(c, t + 1.7 + i * 0.42, 880, 0.3)
-  } else {
-    beep(c, t, 660, 0.25)
-    beep(c, t + 0.3, 990, 0.35)
+  alarmPattern(c)
+}
+
+/** L'alarme sonne sans s'arrêter, jusqu'à `stopAlarm()` (c'est-à-dire jusqu'à ce que tu agisses). */
+export function startAlarm() {
+  if (loop) return
+  ringOnce()
+  loop = setInterval(ringOnce, PERIOD_MS)
+}
+
+export function stopAlarm() {
+  if (loop) clearInterval(loop)
+  loop = null
+  try {
+    navigator.vibrate?.(0)
+  } catch {
+    // rien à faire
+  }
+}
+
+/** Pour essayer le son : l'alarme pendant 3 secondes. */
+export function testAlarm() {
+  startAlarm()
+  setTimeout(stopAlarm, 3000)
+}
+
+/**
+ * Garder l'écran allumé tant qu'un chrono tourne : écran éteint, le téléphone coupe l'app
+ * et l'alarme ne pourrait pas sonner.
+ */
+let wakeLock: { release: () => Promise<void> } | null = null
+export async function keepScreenOn(on: boolean) {
+  const nav = navigator as Navigator & { wakeLock?: { request: (t: 'screen') => Promise<{ release: () => Promise<void> }> } }
+  try {
+    if (on && !wakeLock && nav.wakeLock && document.visibilityState === 'visible') wakeLock = await nav.wakeLock.request('screen')
+    if (!on && wakeLock) {
+      const w = wakeLock
+      wakeLock = null
+      await w.release()
+    }
+  } catch {
+    wakeLock = null
   }
 }

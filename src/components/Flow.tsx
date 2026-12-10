@@ -30,8 +30,8 @@ import { formatMin, plural, timeOfDay } from '../lib/format'
 import { useDayItems, useMeta, useNow, useRunningItems } from '../lib/hooks'
 import { useItemActions } from '../lib/itemActions'
 import { useNav } from '../lib/nav'
-import { UNLOCK_EVENTS, playAlarm, unlockSound } from '../lib/sound'
-import { useToast } from '../lib/toast'
+import { UNLOCK_EVENTS, keepScreenOn, startAlarm, stopAlarm, unlockSound } from '../lib/sound'
+import { useStartTimer } from '../lib/timerStart'
 import { PlaceIcon } from './pickers'
 import { Icon, btnGhost, btnPrimary, btnSoft } from './ui'
 
@@ -59,7 +59,6 @@ export function FlowWatcher() {
   const waiting = useMeta<Waiting>(FLOW.waiting, {})
   const detour = useMeta<Detour | null>(FLOW.detour, null)
   const soundOn = useMeta<boolean>(FLOW.sound, true)
-  const toast = useToast()
   const actions = useItemActions()
   const [deferring, setDeferring] = useState<DayItem | null>(null)
 
@@ -80,14 +79,6 @@ export function FlowWatcher() {
       return target !== undefined && c.spentSec >= target ? { item, c, cd, target } : null
     })
     .find((x) => x !== null)
-  const alarmId = over ? `${over.c.key}@${over.target}` : null
-  useEffect(() => {
-    if (!alarmId || !soundOn) return
-    playAlarm('end')
-    // tant que rien n'est décidé, la sonnerie revient
-    const id = setInterval(() => playAlarm('end'), 30_000)
-    return () => clearInterval(id)
-  }, [alarmId, soundOn])
 
   /* ---- détour ---- */
   // 5 minutes passées : le chrono de la tâche repart tout seul, et on le signale
@@ -98,13 +89,13 @@ export function FlowWatcher() {
     void (async () => {
       const id = await endDetour(db, Date.now())
       const item = id ? await loadItem(db, id) : null
-      if (!item) return
-      if (soundOn) playAlarm('end')
-      setDetourBack(item.name)
+      if (item) setDetourBack(item.name)
     })()
-  }, [detourOver, soundOn])
+  }, [detourOver])
 
   /* ---- tâches en attente arrivées à leur rappel ---- */
+  const [waitBack, setWaitBack] = useState<DayItem | null>(null)
+  const startTimerFor = useStartTimer()
   const handling = useRef(new Set<string>())
   const due = dueWaiting(waiting, now).join(',')
   useEffect(() => {
@@ -116,13 +107,34 @@ export function FlowWatcher() {
         const item = await loadItem(db, id)
         if (item && item.status === 'todo' && item.date === today) {
           await pickEntry(db, today, id)
-          if (soundOn) playAlarm('soft')
-          toast({ text: `Fin de l'attente : reprends « ${item.name} »`, duration: 8000 })
+          setWaitBack(item)
         } else await clearWaiting(db, id)
         handling.current.delete(id)
       })()
     }
-  }, [due, today, soundOn, toast])
+  }, [due, today])
+
+  // l'alarme sonne sans arrêt tant qu'une décision attend ; elle se tait dès que tu choisis
+  const ringing = soundOn && (!!over || !!detourBack || !!waitBack)
+  useEffect(() => {
+    if (!ringing) return
+    startAlarm()
+    return stopAlarm
+  }, [ringing])
+
+  // écran allumé tant qu'un chrono tourne ou qu'un détour est en cours, pour que l'alarme puisse sonner
+  const awake = soundOn && ((running?.length ?? 0) > 0 || !!detour)
+  useEffect(() => {
+    void keepScreenOn(awake)
+    if (!awake) return
+    // le téléphone rend la main en passant en arrière-plan : on la redemande au retour
+    const again = () => document.visibilityState === 'visible' && void keepScreenOn(true)
+    document.addEventListener('visibilitychange', again)
+    return () => {
+      document.removeEventListener('visibilitychange', again)
+      void keepScreenOn(false)
+    }
+  }, [awake])
 
   if (deferring) {
     const item = deferring
@@ -221,6 +233,37 @@ export function FlowWatcher() {
             }}
           >
             Je reporte le reste
+          </button>
+        </div>
+      </Decision>
+    )
+  }
+
+  if (waitBack) {
+    const item = waitBack
+    return (
+      <Decision label="Fin de l'attente">
+        <div className="flex items-center gap-2 text-bad">
+          <Icon name="bell" className="size-5" />
+          <h2 className="text-lg font-semibold">Fin de l'attente</h2>
+        </div>
+        <p className="mt-1 text-sm text-muted">
+          Reprends <span className="font-semibold text-ink">« {item.name} »</span> : elle est revenue en haut de ta journée.
+        </p>
+        <div className="mt-4 space-y-2">
+          <button
+            type="button"
+            className={`${btnPrimary} w-full py-3`}
+            onClick={() => {
+              setWaitBack(null)
+              void startTimerFor(item.id, { onStarted: () => setFocus(item.id) })
+            }}
+          >
+            <Icon name="play" fill className="size-4" />
+            Je m'y remets
+          </button>
+          <button type="button" className={`${btnGhost} w-full py-3`} onClick={() => setWaitBack(null)}>
+            Juste après ma tâche en cours
           </button>
         </div>
       </Decision>
